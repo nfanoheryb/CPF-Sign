@@ -10,11 +10,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Cloud
 import androidx.compose.material.icons.outlined.Draw
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.VerifiedUser
-import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.Draw
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.VerifiedUser
@@ -39,8 +37,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.R
-import com.example.ui.screens.CloudScreen
-import com.example.ui.screens.SignScreen
+import com.example.ui.screens.LicenseScreen
 import com.example.ui.screens.VaultScreen
 import com.example.ui.screens.VerifyScreen
 
@@ -53,9 +50,8 @@ private data class NavItem(
 )
 
 private val NAV_ITEMS = listOf(
+    NavItem(AppTab.LICENSE, R.string.nav_license, Icons.Rounded.Draw, Icons.Outlined.Draw, "nav_license"),
     NavItem(AppTab.VERIFY, R.string.nav_verify, Icons.Rounded.VerifiedUser, Icons.Outlined.VerifiedUser, "nav_verify"),
-    NavItem(AppTab.SIGN, R.string.nav_sign, Icons.Rounded.Draw, Icons.Outlined.Draw, "nav_sign"),
-    NavItem(AppTab.CLOUD, R.string.nav_cloud, Icons.Rounded.Cloud, Icons.Outlined.Cloud, "nav_cloud"),
     NavItem(AppTab.VAULT, R.string.nav_vault, Icons.Rounded.Key, Icons.Outlined.Key, "nav_vault"),
 )
 
@@ -64,8 +60,8 @@ fun CpfSignApp(viewModel: CpfViewModel = viewModel()) {
     val currentTab by viewModel.currentTab.collectAsStateWithLifecycle()
     val keys by viewModel.keys.collectAsStateWithLifecycle()
     val logs by viewModel.auditLogs.collectAsStateWithLifecycle()
+    val licenseState by viewModel.licenseState.collectAsStateWithLifecycle()
     val verifyState by viewModel.verifyState.collectAsStateWithLifecycle()
-    val signState by viewModel.signState.collectAsStateWithLifecycle()
     val cloudState by viewModel.cloudState.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
@@ -76,9 +72,8 @@ fun CpfSignApp(viewModel: CpfViewModel = viewModel()) {
         }
     }
 
-    // Back from secondary tabs returns to Verify
-    BackHandler(enabled = currentTab != AppTab.VERIFY) {
-        viewModel.selectTab(AppTab.VERIFY)
+    BackHandler(enabled = currentTab != AppTab.LICENSE) {
+        viewModel.selectTab(AppTab.LICENSE)
     }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -147,70 +142,45 @@ fun CpfSignApp(viewModel: CpfViewModel = viewModel()) {
                     modifier = Modifier.weight(1f),
                 ) { tab ->
                     when (tab) {
+                        AppTab.LICENSE -> LicenseScreen(
+                            state = licenseState,
+                            keys = keys,
+                            onAccountIdChange = viewModel::updateAccountId,
+                            onEmailChange = viewModel::updateEmail,
+                            onDurationChange = viewModel::updateDurationDays,
+                            onNoteChange = viewModel::updateNote,
+                            onPasteWhatsApp = viewModel::pasteWhatsAppRequest,
+                            onClearForm = viewModel::clearLicenseForm,
+                            onGenerateClick = viewModel::generateLicense,
+                            onSendToVerify = viewModel::sendLicenseToVerify,
+                            onQuickCreateKey = { viewModel.generateEd25519Key() },
+                            onOpenVault = { viewModel.selectTab(AppTab.VAULT) },
+                            onShowMessage = viewModel::emitMessage,
+                        )
                         AppTab.VERIFY -> VerifyScreen(
                             state = verifyState,
-                            keys = keys,
-                            onSelectKey = viewModel::updateVerifyKey,
-                            onAlgorithmChange = viewModel::updateVerifyAlgorithm,
-                            onEncodingChange = viewModel::updateVerifyEncoding,
-                            onEnvelopeModeChange = viewModel::updateVerifyEnvelopeMode,
-                            onPayloadChange = viewModel::updateVerifyPayload,
-                            onSignatureChange = viewModel::updateVerifySignature,
-                            onTimestampChange = viewModel::updateVerifyTimestamp,
-                            onMethodChange = viewModel::updateVerifyMethod,
-                            onPathChange = viewModel::updateVerifyPath,
-                            onHmacSecretChange = viewModel::updateVerifyHmacSecret,
-                            onCanonicalize = viewModel::canonicalizeVerifyPayload,
-                            onPrettyJson = viewModel::prettyVerifyPayload,
-                            onVerifyClick = viewModel::runVerify,
-                            onShowMessage = viewModel::emitMessage,
-                            onNavigateToVault = { viewModel.selectTab(AppTab.VAULT) },
-                        )
-                        AppTab.SIGN -> SignScreen(
-                            state = signState,
-                            keys = keys,
-                            onSelectKey = viewModel::updateSignKey,
-                            onAlgorithmChange = viewModel::updateSignAlgorithm,
-                            onEncodingChange = viewModel::updateSignEncoding,
-                            onEnvelopeModeChange = viewModel::updateSignEnvelopeMode,
-                            onPayloadChange = viewModel::updateSignPayload,
-                            onTimestampChange = viewModel::updateSignTimestamp,
-                            onRefreshTimestamp = viewModel::refreshSignTimestamp,
-                            onMethodChange = viewModel::updateSignMethod,
-                            onPathChange = viewModel::updateSignPath,
-                            onHmacSecretChange = viewModel::updateSignHmacSecret,
-                            onCanonicalize = viewModel::canonicalizeSignPayload,
-                            onApplyTemplate = viewModel::applySignTemplate,
-                            onSignClick = viewModel::runSign,
-                            onSendToVerify = viewModel::sendSignedToVerify,
-                            onSendToCloud = viewModel::sendSignedToCloud,
-                            onQuickGenerateEd25519 = { viewModel.generateEd25519Key("Ed25519 Device Key") },
-                            onQuickGenerateEcdsa = { viewModel.generateHardwareEcdsaKey("ECDSA Keystore Key") },
-                            onShowMessage = viewModel::emitMessage,
-                        )
-                        AppTab.CLOUD -> CloudScreen(
-                            state = cloudState,
-                            onConfigChange = viewModel::updateCloudConfig,
-                            onTestPayloadChange = viewModel::updateCloudTestPayload,
-                            onTestSignatureChange = viewModel::updateCloudTestSignature,
-                            onTestAlgorithmChange = viewModel::updateCloudTestAlgorithm,
-                            onSaveConfig = viewModel::saveCloudConfig,
-                            onPingClick = viewModel::pingCloud,
-                            onSendVerifyClick = viewModel::sendCloudVerify,
-                            onSendSignClick = viewModel::sendCloudSign,
-                            onVerifyCloudSigLocally = viewModel::verifyCloudSignatureLocally,
-                            onShowMessage = viewModel::emitMessage,
+                            onTokenInputChange = viewModel::updateTokenInput,
+                            onVerifyClick = viewModel::verifyLicense,
+                            onToggleRawMode = viewModel::toggleRawMode,
+                            onRawPayloadChange = viewModel::updateRawPayload,
+                            onRawSignatureChange = viewModel::updateRawSignature,
+                            onRawEncodingChange = viewModel::updateRawEncoding,
+                            onVerifyRawClick = viewModel::verifyRawEd25519,
                         )
                         AppTab.VAULT -> VaultScreen(
                             keys = keys,
                             logs = logs,
-                            onGenerateEd25519 = { label -> viewModel.generateEd25519Key(label, selectForSign = true) },
-                            onGenerateEcdsa = { label -> viewModel.generateHardwareEcdsaKey(label, selectForSign = true) },
-                            onImportSeed = { label, seed -> viewModel.importEd25519Seed(label, seed, selectForSign = true) },
+                            cloudState = cloudState,
+                            onGenerateEd25519 = viewModel::generateEd25519Key,
+                            onImportSeed = viewModel::importEd25519Seed,
                             onImportPublicKey = viewModel::importPublicKey,
                             onDeleteKey = viewModel::deleteKey,
+                            onLoadHistoryToken = viewModel::loadHistoryToken,
                             onClearHistory = viewModel::clearHistory,
                             onDeleteHistoryItem = viewModel::deleteHistoryItem,
+                            onCloudConfigChange = viewModel::updateCloudConfig,
+                            onSaveCloudConfig = viewModel::saveCloudConfig,
+                            onPingCloud = viewModel::pingCloud,
                             onShowMessage = viewModel::emitMessage,
                         )
                     }

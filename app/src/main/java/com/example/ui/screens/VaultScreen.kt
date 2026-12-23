@@ -1,5 +1,7 @@
 package com.example.ui.screens
 
+import android.content.Intent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -19,18 +21,21 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.DeleteSweep
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Key
-import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -58,13 +63,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.crypto.ByteCodecs
-import com.example.crypto.CryptoAlgorithm
 import com.example.crypto.CryptoEngine
 import com.example.crypto.Ed25519
 import com.example.data.AuditRecord
-import com.example.data.AuditType
+import com.example.data.CloudConfig
 import com.example.data.KeyOrigin
 import com.example.data.SavedKey
+import com.example.ui.CloudUiState
 import com.example.ui.components.KeyInspectorSheet
 import com.example.ui.components.StatusBadge
 import com.example.ui.components.copyToClipboard
@@ -79,27 +84,26 @@ import java.util.Locale
 fun VaultScreen(
     keys: List<SavedKey>,
     logs: List<AuditRecord>,
+    cloudState: CloudUiState,
     onGenerateEd25519: (String) -> Unit,
-    onGenerateEcdsa: (String) -> Unit,
     onImportSeed: (String, String) -> Unit,
-    onImportPublicKey: (String, String, CryptoAlgorithm) -> Unit,
+    onImportPublicKey: (String, String) -> Unit,
     onDeleteKey: (SavedKey) -> Unit,
+    onLoadHistoryToken: (AuditRecord) -> Unit,
     onClearHistory: () -> Unit,
     onDeleteHistoryItem: (Long) -> Unit,
+    onCloudConfigChange: ((CloudConfig) -> CloudConfig) -> Unit,
+    onSaveCloudConfig: () -> Unit,
+    onPingCloud: () -> Unit,
     onShowMessage: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    var selectedSection by remember { mutableIntStateOf(0) } // 0 = Keys, 1 = History
-    var logFilter by remember { mutableStateOf<AuditType?>(null) }
+    var selectedSection by remember { mutableIntStateOf(0) } // 0 = Lakile, 1 = Tantara
     var inspectKey by remember { mutableStateOf<SavedKey?>(null) }
     var showImportDialog by remember { mutableStateOf(false) }
-    var showGenerateDialog by remember { mutableStateOf<CryptoAlgorithm?>(null) }
+    var showCloudSettings by remember { mutableStateOf(false) }
     var selectedLog by remember { mutableStateOf<AuditRecord?>(null) }
-
-    val filteredLogs = remember(logs, logFilter) {
-        if (logFilter == null) logs else logs.filter { it.type == logFilter }
-    }
 
     Box(
         modifier = modifier.fillMaxSize(),
@@ -107,10 +111,10 @@ fun VaultScreen(
     ) {
         Column(
             modifier = Modifier
-                .widthIn(max = 680.dp)
+                .widthIn(max = 640.dp)
                 .fillMaxSize()
                 .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -123,7 +127,7 @@ fun VaultScreen(
                     color = MaterialTheme.colorScheme.onBackground,
                 )
                 StatusBadge(
-                    text = if (selectedSection == 0) "${keys.size} KEYS" else "${logs.size} LOGS",
+                    text = if (selectedSection == 0) "${keys.size} LAKILE" else "${logs.size} LOGS",
                     containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                     contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -133,42 +137,27 @@ fun VaultScreen(
                 SegmentedButton(
                     selected = selectedSection == 0,
                     onClick = { selectedSection = 0 },
-                    shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
-                    modifier = Modifier.testTag("vault_segment_keys"),
-                ) {
-                    Text(stringResource(R.string.vault_tab_keys))
-                }
+                    shape = SegmentedButtonDefaults.itemShape(0, 2),
+                ) { Text(stringResource(R.string.vault_tab_keys)) }
                 SegmentedButton(
                     selected = selectedSection == 1,
                     onClick = { selectedSection = 1 },
-                    shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
-                    modifier = Modifier.testTag("vault_segment_history"),
-                ) {
-                    Text(stringResource(R.string.vault_tab_history))
-                }
+                    shape = SegmentedButtonDefaults.itemShape(1, 2),
+                ) { Text(stringResource(R.string.vault_tab_history)) }
             }
 
             if (selectedSection == 0) {
-                // Action row
                 Row(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Button(
-                        onClick = { showGenerateDialog = CryptoAlgorithm.ED25519 },
+                        onClick = { onGenerateEd25519("Lakile Lisansa Ed25519") },
                         modifier = Modifier.testTag("vault_gen_ed25519_btn"),
                     ) {
                         Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text(stringResource(R.string.vault_gen_ed25519), maxLines = 1, softWrap = false)
-                    }
-                    OutlinedButton(
-                        onClick = { showGenerateDialog = CryptoAlgorithm.ECDSA_P256 },
-                        modifier = Modifier.testTag("vault_gen_ecdsa_btn"),
-                    ) {
-                        Icon(Icons.Rounded.Lock, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(stringResource(R.string.vault_gen_ecdsa), maxLines = 1, softWrap = false)
+                        Text("Lakile Vaovao", maxLines = 1, softWrap = false)
                     }
                     OutlinedButton(
                         onClick = { showImportDialog = true },
@@ -176,7 +165,7 @@ fun VaultScreen(
                     ) {
                         Icon(Icons.Rounded.FileUpload, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text(stringResource(R.string.vault_import_key), maxLines = 1, softWrap = false)
+                        Text("Import Seed / Key", maxLines = 1, softWrap = false)
                     }
                 }
 
@@ -185,11 +174,84 @@ fun VaultScreen(
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     items(keys, key = { it.id }) { key ->
-                        VaultKeyCard(
+                        SimpleKeyCard(
                             key = key,
                             onInspect = { inspectKey = key },
+                            onCopy = {
+                                copyToClipboard(context, "CPF Key", key.keyValue) {
+                                    onShowMessage("Lakile nadika")
+                                }
+                            },
                             onDelete = { onDeleteKey(key) },
                         )
+                    }
+
+                    // Optional Cloud URL accordion tucked cleanly at the bottom
+                    item {
+                        Surface(
+                            shape = MaterialTheme.shapes.medium,
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(modifier = Modifier.padding(8.dp)) {
+                                TextButton(
+                                    onClick = { showCloudSettings = !showCloudSettings },
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Text(
+                                        text = "Server Cloud v1.5 (Safidy)",
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    Icon(
+                                        if (showCloudSettings) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                        contentDescription = null,
+                                    )
+                                }
+                                AnimatedVisibility(visible = showCloudSettings) {
+                                    Column(
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        Text(
+                                            text = "Raha tsy manana server HTTPS ianao dia tsy ilaina fenoina io.",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                        OutlinedTextField(
+                                            value = cloudState.config.baseUrl,
+                                            onValueChange = { url -> onCloudConfigChange { it.copy(baseUrl = url) } },
+                                            label = { Text("Base URL (https://...)") },
+                                            singleLine = true,
+                                            textStyle = MonoBodyStyle,
+                                            modifier = Modifier.fillMaxWidth(),
+                                        )
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            OutlinedButton(
+                                                onClick = onSaveCloudConfig,
+                                                modifier = Modifier.weight(1f),
+                                            ) { Text("Tehirizo") }
+                                            Button(
+                                                onClick = onPingCloud,
+                                                enabled = !cloudState.isBusy,
+                                                modifier = Modifier.weight(1f),
+                                            ) {
+                                                Icon(Icons.Rounded.CloudDone, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                Spacer(Modifier.width(4.dp))
+                                                Text("Ping")
+                                            }
+                                        }
+                                        cloudState.lastResult?.let { r ->
+                                            Text(
+                                                text = r.errorMessage ?: "HTTP ${r.httpCode} • ${r.latencyMs}ms",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = if (r.isSuccess) MaterialTheme.colorScheme.primary
+                                                else MaterialTheme.colorScheme.error,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                     item { Spacer(Modifier.height(16.dp)) }
                 }
@@ -199,30 +261,13 @@ fun VaultScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .weight(1f)
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        FilterChip(
-                            selected = logFilter == null,
-                            onClick = { logFilter = null },
-                            label = { Text("All", maxLines = 1, softWrap = false) },
-                        )
-                        AuditType.entries.forEach { t ->
-                            FilterChip(
-                                selected = logFilter == t,
-                                onClick = { logFilter = t },
-                                label = { Text(t.label, maxLines = 1, softWrap = false) },
-                            )
-                        }
-                    }
+                    Text(
+                        text = "Lisansa natao & nohamarinina",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                     if (logs.isNotEmpty()) {
-                        IconButton(
-                            onClick = onClearHistory,
-                            modifier = Modifier.testTag("vault_clear_history_btn"),
-                        ) {
+                        IconButton(onClick = onClearHistory) {
                             Icon(
                                 Icons.Rounded.DeleteSweep,
                                 contentDescription = stringResource(R.string.vault_clear_history),
@@ -232,7 +277,7 @@ fun VaultScreen(
                     }
                 }
 
-                if (filteredLogs.isEmpty()) {
+                if (logs.isEmpty()) {
                     Box(
                         modifier = Modifier
                             .weight(1f)
@@ -241,8 +286,7 @@ fun VaultScreen(
                     ) {
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = Modifier.padding(24.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             Icon(
                                 Icons.Rounded.History,
@@ -262,8 +306,8 @@ fun VaultScreen(
                         modifier = Modifier.weight(1f),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        items(filteredLogs, key = { it.id }) { item ->
-                            AuditLogCard(
+                        items(logs, key = { it.id }) { item ->
+                            SimpleLogCard(
                                 record = item,
                                 onClick = { selectedLog = item },
                                 onDelete = { onDeleteHistoryItem(item.id) },
@@ -284,27 +328,15 @@ fun VaultScreen(
         )
     }
 
-    showGenerateDialog?.let { algo ->
-        GenerateKeyDialog(
-            algorithm = algo,
-            onDismiss = { showGenerateDialog = null },
-            onConfirm = { label ->
-                if (algo == CryptoAlgorithm.ED25519) onGenerateEd25519(label)
-                else onGenerateEcdsa(label)
-                showGenerateDialog = null
-            },
-        )
-    }
-
     if (showImportDialog) {
-        ImportKeyDialog(
+        SimpleImportDialog(
             onDismiss = { showImportDialog = false },
-            onImportPublic = { label, raw, algo ->
-                onImportPublicKey(label, raw, algo)
-                showImportDialog = false
-            },
             onImportSeed = { label, seed ->
                 onImportSeed(label, seed)
+                showImportDialog = false
+            },
+            onImportPublic = { label, pub ->
+                onImportPublicKey(label, pub)
                 showImportDialog = false
             },
         )
@@ -316,51 +348,60 @@ fun VaultScreen(
             title = { Text("${rec.type.label} • ${rec.status}") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(rec.payloadPreview, style = MaterialTheme.typography.bodyMedium)
                     Text(rec.details, style = MaterialTheme.typography.bodySmall)
-                    Text("Algo: ${rec.algorithm}", style = MonoBodyStyle)
-                    Text("Key: ${shortenKey(rec.keyId)}", style = MonoBodyStyle)
-                    if (rec.sha256Hex.isNotBlank()) {
-                        Text("SHA-256:\n${rec.sha256Hex}", style = MonoBodyStyle)
-                    }
-                    if (rec.payloadPreview.isNotBlank()) {
-                        Text("Payload:\n${rec.payloadPreview}", style = MonoBodyStyle)
+                    if (rec.signaturePreview.startsWith("CPF1")) {
+                        Text(rec.signaturePreview, style = MonoBodyStyle)
                     }
                 }
             },
             confirmButton = {
-                TextButton(
-                    onClick = {
-                        copyToClipboard(context, "Audit Record", rec.sha256Hex.ifBlank { rec.payloadPreview }) {
-                            onShowMessage("Nadika")
-                        }
+                if (rec.signaturePreview.startsWith("CPF1")) {
+                    TextButton(onClick = {
+                        onLoadHistoryToken(rec)
                         selectedLog = null
-                    }
-                ) { Text("Copy") }
+                    }) { Text("Hamarina") }
+                } else {
+                    TextButton(onClick = { selectedLog = null }) { Text("OK") }
+                }
             },
             dismissButton = {
-                TextButton(onClick = { selectedLog = null }) { Text("Close") }
+                if (rec.signaturePreview.startsWith("CPF1")) {
+                    TextButton(onClick = {
+                        val intent = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_TEXT, rec.signaturePreview)
+                        }
+                        context.startActivity(Intent.createChooser(intent, "Alefa"))
+                        selectedLog = null
+                    }) {
+                        Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Alefa")
+                    }
+                }
             },
         )
     }
 }
 
 @Composable
-private fun VaultKeyCard(
+private fun SimpleKeyCard(
     key: SavedKey,
     onInspect: () -> Unit,
+    onCopy: () -> Unit,
     onDelete: () -> Unit,
 ) {
     Surface(
         modifier = Modifier
             .fillMaxWidth()
             .clip(MaterialTheme.shapes.medium)
-            .clickable(onClick = onInspect)
-            .testTag("vault_key_card_${key.id}"),
+            .clickable(onClick = onInspect),
         shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surfaceContainer,
         border = BorderStroke(
-            width = if (key.isPinned) 1.5.dp else 1.dp,
-            color = if (key.isPinned) MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)
+            if (key.isPinned || key.canSign) 1.5.dp else 1.dp,
+            if (key.isPinned || key.canSign) MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)
             else MaterialTheme.colorScheme.outlineVariant,
         ),
     ) {
@@ -368,18 +409,11 @@ private fun VaultKeyCard(
             modifier = Modifier.padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
-                    imageVector = when {
-                        key.isPinned -> Icons.Rounded.VerifiedUser
-                        key.origin == KeyOrigin.ANDROID_KEYSTORE_ECDSA -> Icons.Rounded.Lock
-                        else -> Icons.Rounded.Key
-                    },
+                    imageVector = if (key.isPinned) Icons.Rounded.VerifiedUser else Icons.Rounded.Key,
                     contentDescription = null,
-                    tint = if (key.isPinned || key.canSign) MaterialTheme.colorScheme.primary
+                    tint = if (key.canSign || key.isPinned) MaterialTheme.colorScheme.primary
                     else MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(22.dp),
                 )
@@ -388,21 +422,28 @@ private fun VaultKeyCard(
                     Text(
                         text = key.label,
                         style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        text = "FP ${key.fingerprint}",
+                        text = if (key.canSign) "Afaka manao lisansa & manamarina"
+                        else "Fanamarinana ihany (Public Key)",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                IconButton(onClick = onCopy) {
+                    Icon(
+                        Icons.Outlined.ContentCopy,
+                        contentDescription = stringResource(R.string.cd_copy),
+                        modifier = Modifier.size(19.dp),
                     )
                 }
                 IconButton(onClick = onInspect) {
                     Icon(
                         Icons.Outlined.Info,
                         contentDescription = stringResource(R.string.cd_inspect_key),
-                        modifier = Modifier.size(20.dp),
+                        modifier = Modifier.size(19.dp),
                     )
                 }
                 if (!key.isPinned) {
@@ -411,7 +452,7 @@ private fun VaultKeyCard(
                             Icons.Outlined.DeleteOutline,
                             contentDescription = stringResource(R.string.cd_delete),
                             tint = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.size(20.dp),
+                            modifier = Modifier.size(19.dp),
                         )
                     }
                 }
@@ -420,41 +461,32 @@ private fun VaultKeyCard(
                 text = key.keyValue,
                 style = MonoKeyStyle.copy(fontSize = MaterialTheme.typography.labelMedium.fontSize),
                 color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 2,
+                maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                StatusBadge(
-                    text = key.algorithm.shortBadge,
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                StatusBadge(
-                    text = when (key.origin) {
-                        KeyOrigin.PINNED_DEFAULT -> stringResource(R.string.pinned_badge)
-                        KeyOrigin.ANDROID_KEYSTORE_ECDSA -> stringResource(R.string.hardware_badge)
-                        KeyOrigin.LOCAL_ED25519_PAIR -> stringResource(R.string.signing_ready_badge)
-                        KeyOrigin.IMPORTED_PUBLIC -> stringResource(R.string.public_only_badge)
-                    },
-                    containerColor = if (key.canSign || key.isPinned) MaterialTheme.colorScheme.primaryContainer
-                    else MaterialTheme.colorScheme.tertiaryContainer,
-                    contentColor = if (key.canSign || key.isPinned) MaterialTheme.colorScheme.onPrimaryContainer
-                    else MaterialTheme.colorScheme.onTertiaryContainer,
-                )
-            }
+            StatusBadge(
+                text = when (key.origin) {
+                    KeyOrigin.PINNED_DEFAULT -> stringResource(R.string.pinned_badge)
+                    KeyOrigin.LOCAL_ED25519_PAIR -> stringResource(R.string.signing_ready_badge)
+                    KeyOrigin.ANDROID_KEYSTORE_ECDSA -> stringResource(R.string.hardware_badge)
+                    KeyOrigin.IMPORTED_PUBLIC -> stringResource(R.string.public_only_badge)
+                },
+                containerColor = if (key.canSign || key.isPinned) MaterialTheme.colorScheme.primaryContainer
+                else MaterialTheme.colorScheme.tertiaryContainer,
+                contentColor = if (key.canSign || key.isPinned) MaterialTheme.colorScheme.onPrimaryContainer
+                else MaterialTheme.colorScheme.onTertiaryContainer,
+            )
         }
     }
 }
 
 @Composable
-private fun AuditLogCard(
+private fun SimpleLogCard(
     record: AuditRecord,
     onClick: () -> Unit,
     onDelete: () -> Unit,
 ) {
-    val formatter = remember { SimpleDateFormat("dd MMM HH:mm:ss", Locale.getDefault()) }
-    val timeText = formatter.format(Date(record.timestampMillis))
-
+    val formatter = remember { SimpleDateFormat("dd MMM HH:mm", Locale.getDefault()) }
     Surface(
         modifier = Modifier
             .fillMaxWidth()
@@ -477,11 +509,6 @@ private fun AuditLogCard(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     StatusBadge(
-                        text = record.type.label,
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    StatusBadge(
                         text = record.status,
                         containerColor = if (record.isSuccess) MaterialTheme.colorScheme.primaryContainer
                         else MaterialTheme.colorScheme.errorContainer,
@@ -489,20 +516,20 @@ private fun AuditLogCard(
                         else MaterialTheme.colorScheme.onErrorContainer,
                     )
                     Text(
-                        text = record.algorithm,
+                        text = formatter.format(Date(record.timestampMillis)),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
                 Text(
-                    text = record.payloadPreview.ifBlank { record.details },
-                    style = MonoBodyStyle,
+                    text = record.payloadPreview,
+                    style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    text = "$timeText • ${record.details}",
+                    text = record.details,
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -522,73 +549,22 @@ private fun AuditLogCard(
 }
 
 @Composable
-private fun GenerateKeyDialog(
-    algorithm: CryptoAlgorithm,
+private fun SimpleImportDialog(
     onDismiss: () -> Unit,
-    onConfirm: (String) -> Unit,
-) {
-    var label by remember {
-        mutableStateOf(
-            if (algorithm == CryptoAlgorithm.ED25519) "CashPointF Ed25519"
-            else "CashPointF ECDSA HW"
-        )
-    }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = {
-            Text(
-                if (algorithm == CryptoAlgorithm.ED25519) "Hamorona Ed25519 Keypair"
-                else "Hamorona ECDSA P-256 (Keystore)"
-            )
-        },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(
-                    text = if (algorithm == CryptoAlgorithm.ED25519) {
-                        "Ny private seed 32 bytes dia voatahiry voaarovy amin'ny AES-256-GCM (AndroidKeyStore)."
-                    } else {
-                        "Voatahiry ao anaty Hardware AndroidKeyStore (tsy azo avoaka ny private key)."
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                )
-                OutlinedTextField(
-                    value = label,
-                    onValueChange = { label = it },
-                    label = { Text("Anaran'ny lakile") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-        },
-        confirmButton = {
-            Button(onClick = { onConfirm(label) }) { Text("Hamorona") }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Ajanony") }
-        },
-    )
-}
-
-@Composable
-private fun ImportKeyDialog(
-    onDismiss: () -> Unit,
-    onImportPublic: (String, String, CryptoAlgorithm) -> Unit,
     onImportSeed: (String, String) -> Unit,
+    onImportPublic: (String, String) -> Unit,
 ) {
-    var mode by remember { mutableIntStateOf(0) } // 0 = Public Key, 1 = Ed25519 Seed
+    var mode by remember { mutableIntStateOf(0) } // 0 = Seed (sign), 1 = Public Key (verify)
     var label by remember { mutableStateOf("") }
-    var keyInput by remember { mutableStateOf("") }
-    var pubAlgo by remember { mutableStateOf(CryptoAlgorithm.ED25519) }
+    var value by remember { mutableStateOf("") }
 
-    // Live check if pasted Ed25519 seed derives the pinned CashPointF key!
-    val derivedMatch: String? = remember(mode, keyInput) {
-        if (mode != 1 || keyInput.isBlank()) null
+    val derivedPub: String? = remember(mode, value) {
+        if (mode != 0 || value.isBlank()) null
         else runCatching {
-            val raw = runCatching { ByteCodecs.decodeBase64Flexible(keyInput) }
-                .getOrElse { ByteCodecs.decodeHex(keyInput) }
+            val raw = runCatching { ByteCodecs.decodeBase64Flexible(value) }
+                .getOrElse { ByteCodecs.decodeHex(value) }
             val seed = if (raw.size == 64) raw.copyOfRange(0, 32) else raw
-            if (seed.size != 32) null
-            else ByteCodecs.encodeBase64Url(Ed25519.derivePublicKey(seed))
+            if (seed.size != 32) null else ByteCodecs.encodeBase64Url(Ed25519.derivePublicKey(seed))
         }.getOrNull()
     }
 
@@ -602,76 +578,51 @@ private fun ImportKeyDialog(
                         selected = mode == 0,
                         onClick = { mode = 0 },
                         shape = SegmentedButtonDefaults.itemShape(0, 2),
-                    ) { Text("Public Key", maxLines = 1) }
+                    ) { Text("Private Seed", maxLines = 1) }
                     SegmentedButton(
                         selected = mode == 1,
                         onClick = { mode = 1 },
                         shape = SegmentedButtonDefaults.itemShape(1, 2),
-                    ) { Text("Ed25519 Seed", maxLines = 1) }
+                    ) { Text("Public Key", maxLines = 1) }
                 }
-
-                if (mode == 0) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf(CryptoAlgorithm.ED25519, CryptoAlgorithm.ECDSA_P256).forEach { a ->
-                            FilterChip(
-                                selected = pubAlgo == a,
-                                onClick = { pubAlgo = a },
-                                label = { Text(a.shortBadge, maxLines = 1) },
-                            )
-                        }
-                    }
-                }
-
                 OutlinedTextField(
                     value = label,
                     onValueChange = { label = it },
-                    label = { Text("Label (safidy)") },
+                    label = { Text("Anarana (safidy)") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
-
                 OutlinedTextField(
-                    value = keyInput,
-                    onValueChange = { keyInput = it },
+                    value = value,
+                    onValueChange = { value = it },
                     label = {
-                        Text(if (mode == 0) "Public Key (Base64url)" else "32B Seed / 64B Secret (Base64url na Hex)")
+                        Text(if (mode == 0) "Ed25519 Seed (32 bytes)" else "Public Key (Base64url)")
                     },
                     textStyle = MonoBodyStyle,
                     minLines = 2,
                     maxLines = 4,
                     modifier = Modifier.fillMaxWidth(),
                 )
-
-                derivedMatch?.let { pub ->
-                    val isPinnedMatch = pub == CryptoEngine.PINNED_DEFAULT_KEY_ID
-                    Surface(
-                        shape = MaterialTheme.shapes.small,
-                        color = if (isPinnedMatch) MaterialTheme.colorScheme.primaryContainer
-                        else MaterialTheme.colorScheme.surfaceContainerHigh,
-                    ) {
-                        Text(
-                            text = if (isPinnedMatch) {
-                                "MIFANARAKA amin'ny 7FdldnjV…fdo! Azonao soniavina izao."
-                            } else {
-                                "Derived Pub: ${shortenKey(pub)}"
-                            },
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (isPinnedMatch) MaterialTheme.colorScheme.onPrimaryContainer
-                            else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(8.dp),
-                        )
-                    }
+                derivedPub?.let { pub ->
+                    val match = pub == CryptoEngine.PINNED_DEFAULT_KEY_ID
+                    Text(
+                        text = if (match) "MIFANARAKA amin'ny 7FdldnjV…fdo!"
+                        else "Pub: ${shortenKey(pub)}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (match) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             }
         },
         confirmButton = {
             Button(
                 onClick = {
-                    if (mode == 0) onImportPublic(label, keyInput, pubAlgo)
-                    else onImportSeed(label, keyInput)
+                    if (mode == 0) onImportSeed(label, value)
+                    else onImportPublic(label, value)
                 },
-                enabled = keyInput.isNotBlank(),
-            ) { Text("Import") }
+                enabled = value.isNotBlank(),
+            ) { Text("Tehirizo") }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text("Ajanony") }

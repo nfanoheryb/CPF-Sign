@@ -2,11 +2,10 @@
     <string name="app_name">CPF Sign</string>
     <string name="app_subtitle">CashPointF Cloud v1.5</string>
 
-    <!-- Navigation -->
-    <string name="nav_verify">Verify</string>
-    <string name="nav_sign">Sign</string>
-    <string name="nav_cloud">Cloud v1.5</string>
-    <string name="nav_vault">Vault</string>
+    <!-- Navigation (3 clean tabs) -->
+    <string name="nav_license">Lisansa</string>
+    <string name="nav_verify">Hamarina</string>
+    <string name="nav_vault">Lakile</string>
 
     <!-- Common -->
     <string name="cd_copy">Copy to clipboard</string>
@@ -23,57 +22,68 @@
     <string name="copied_snackbar">Nadika (Copied)</string>
     <string name="pinned_badge">PINNED KEY</string>
     <string name="public_only_badge">PUBLIC ONLY</string>
-    <string name="signing_ready_badge">SIGN READY</string>
+    <string name="signing_ready_badge">VONONA</string>
     <string name="hardware_badge">KEYSTORE HW</string>
 
+    <!-- License Screen -->
+    <string name="license_title">Hanao Lisansa</string>
+    <string name="license_subtitle">CashPointF Cloud • Tsotra sy haingana</string>
+    <string name="license_paste_whatsapp">Apetaho avy amin\'ny WhatsApp</string>
+    <string name="license_account_id_label">ID Kaonty</string>
+    <string name="license_account_id_hint">Ohatra: CPF-680729</string>
+    <string name="license_email_label">Gmail / Mpanjifa</string>
+    <string name="license_email_hint">Ohatra: mgfanohery@gmail.com</string>
+    <string name="license_duration_label">Faharetany</string>
+    <string name="license_note_label">Fanamarihana (safidy)</string>
+    <string name="license_generate_btn">Hanao Lisansa (Sign)</string>
+    <string name="license_copy_btn">Adika</string>
+    <string name="license_whatsapp_btn">Alefa WhatsApp</string>
+    <string name="license_verify_btn">Hamarina</string>
+
     <!-- Verify Screen -->
-    <string name="verify_title">Hamarina Sonia</string>
-    <string name="verify_subtitle">Fanamarinana Ed25519 / ECDSA / HMAC</string>
-    <string name="verify_key_label">Lakile Voahidy (Key ID / Public Key)</string>
-    <string name="verify_payload_label">Payload / Hafatra</string>
-    <string name="verify_payload_hint">Apetaho eto ny JSON na lahatsoratra hohamarinina…</string>
-    <string name="verify_signature_label">Sonia (Signature)</string>
-    <string name="verify_signature_hint">Apetaho eto ny signature (Base64url, Base64 na Hex)…</string>
-    <string name="verify_hmac_secret_label">HMAC Secret (tsy voatahiry anaty code)</string>
-    <string name="verify_hmac_secret_hint">Ampidiro ny shared secret…</string>
-    <string name="verify_action">Hamarina (Verify)</string>
-    <string name="verify_valid_title">MARINA NY SONIA (VALID)</string>
-    <string name="verify_invalid_title">DISO NY SONIA (INVALID)</string>
-    <string name="verify_error_title">HADISOANA (ERROR)</string>
+    <string name="verify_title">Hamarina Lisansa</string>
+    <string name="verify_subtitle">Apetaho eto ny lakile lisansa CPF1…</string>
+    <string name="verify_token_label">Lakile Lisansa</string>
+    <string name="verify_token_hint">Apetaho eto ny lakile manomboka amin\'ny CPF1.</string>
+    <string name="verify_action">Hamarina Lisansa</string>
+    <string name="verify_valid_title">LISANSA MARINA</string>
+    <string name="verify_expired_title">MARINA FA LANY DATY</string>
+    <string name="verify_invalid_title">LISANSA DISO</string>
+    <string name="verify_error_title">HADISOANA</string>
+    <string name="verify_advanced_toggle">Fanamarinana raw (Advanced)</string>
 
-    <!-- Sign Screen -->
-    <string name="sign_title">Hanao Sonia</string>
-    <string name="sign_subtitle">Famoronana signature ho an\'ny CashPointF Cloud v1.5</string>
-    <string name="sign_public_key_notice">7FdldnjV…fdo dia public key / Key ID. Mila private seed mifanaraka aminy na lakile vaovao mba hanaovana sonia.</string>
-    <string name="sign_payload_label">Payload hosoniavina</string>
-    <string name="sign_action">Hanao Sonia (Sign)</string>
-    <string name="sign_output_label">Valin\'ny Sonia</string>
-    <string name="sign_send_verify">Andefa Verify</string>
-    <string name="sign_send_cloud">Alefa Cloud v1.5</string>
+    <!-- Vault Screen -->
+    <string name="vault_title">Lakile &amp; Tantara</string>
+    <string name="vault_tab_keys">Lakile</string>
+    <string name="vault_tab_history">Tantara</string>
+    <string name="vault_gen_ed25519">Ed25519 Vaovao</string>
+    <string name="vault_gen_ecdsa">ECDSA HW</string>
+    <string name="vault_import_key">Import Seed</string>
+    <string name="vault_clear_history">Fafao daholo</string>
+    <string name="vault_empty_history">Tsy mbola misy tantara.</string>
 
-    <!-- Cloud Screen -->
+    <!-- Cloud (optional inside Lakile) -->
     <string name="cloud_title">CashPointF Cloud v1.5</string>
-    <string name="cloud_subtitle">Fifandraisana HTTPS tena izy (OkHttp)</string>
+    <string name="cloud_subtitle">Fifandraisana HTTPS (safidy)</string>
     <string name="cloud_base_url_label">Base URL</string>
     <string name="cloud_base_url_hint">https://api.example.com</string>
     <string name="cloud_health_path_label">Health Path</string>
     <string name="cloud_verify_path_label">Verify Path</string>
     <string name="cloud_sign_path_label">Sign Path</string>
-    <string name="cloud_token_label">Bearer Token / API Key (safidy)</string>
-    <string name="cloud_https_only">HTTPS ihany (arovy ny fifandraisana)</string>
+    <string name="cloud_token_label">Bearer Token (safidy)</string>
+    <string name="cloud_https_only">HTTPS ihany</string>
     <string name="cloud_save_config">Tehirizo</string>
     <string name="cloud_test_ping">Test Ping</string>
     <string name="cloud_send_verify">POST Verify</string>
     <string name="cloud_send_sign">POST Sign</string>
     <string name="cloud_copy_curl">Copy curl</string>
 
-    <!-- Vault Screen -->
-    <string name="vault_title">Vault &amp; Tantara</string>
-    <string name="vault_tab_keys">Lakile</string>
-    <string name="vault_tab_history">Tantara</string>
-    <string name="vault_gen_ed25519">Ed25519 Vaovao</string>
-    <string name="vault_gen_ecdsa">ECDSA HW</string>
-    <string name="vault_import_key">Import Lakile</string>
-    <string name="vault_clear_history">Fafao daholo</string>
-    <string name="vault_empty_history">Tsy mbola misy tantara. Manaova Verify, Sign na Cloud call.</string>
+    <!-- Kept for backward compat in shared components -->
+    <string name="verify_key_label">Lakile Voahidy</string>
+    <string name="verify_payload_label">Payload</string>
+    <string name="verify_payload_hint">Apetaho eto ny lahatsoratra…</string>
+    <string name="verify_signature_label">Signature</string>
+    <string name="verify_signature_hint">Apetaho eto ny signature Base64url…</string>
+    <string name="verify_hmac_secret_label">HMAC Secret</string>
+    <string name="verify_hmac_secret_hint">Ampidiro ny shared secret…</string>
 </resources>
