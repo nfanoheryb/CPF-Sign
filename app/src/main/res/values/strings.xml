@@ -2,10 +2,13 @@
     <string name="app_name">CPF Sign</string>
     <string name="app_subtitle">CashPointF Cloud v1.5</string>
 
-    <!-- Navigation (3 clean tabs) -->
+    <!-- Navigation (4 clean tabs) -->
     <string name="nav_license">Lisansa</string>
+    <string name="nav_registry">Alalana</string>
     <string name="nav_verify">Hamarina</string>
     <string name="nav_vault">Lakile</string>
+    <string name="registry_title">Lisitry ny Alalana</string>
+    <string name="registry_subtitle">Efa nahazo • Mandrakizay • Tapaka</string>
 
     <!-- Common -->
     <string name="cd_copy">Copy to clipboard</string>

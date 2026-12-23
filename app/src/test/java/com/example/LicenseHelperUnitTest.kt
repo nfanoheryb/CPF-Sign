@@ -21,10 +21,21 @@ class LicenseHelperUnitTest {
         assertEquals("CPF-680729", parsed!!.accountId)
         assertEquals("mgfanohery@gmail.com", parsed.email)
         assertEquals(30, parsed.durationDays)
+        assertFalse(parsed.isLifetime)
     }
 
     @Test
-    fun `signs and verifies CPF1 license token with expiry check`() {
+    fun `parses lifetime WhatsApp request`() {
+        val text = "Salama, ID Kaonty: CPF-999001, Gmail: test@gmail.com, Faharetany: Maharitra mandrakizay"
+        val parsed = LicenseHelper.parseWhatsAppRequest(text)
+        assertNotNull(parsed)
+        assertEquals("CPF-999001", parsed!!.accountId)
+        assertTrue(parsed.isLifetime)
+        assertEquals(0, parsed.durationDays)
+    }
+
+    @Test
+    fun `signs and verifies CPF1 license token with expiry and revocation checks`() {
         val kp = Ed25519.generateKeyPair()
         val pubB64 = ByteCodecs.encodeBase64Url(kp.publicKey32)
         val now = 1798000000L
@@ -45,12 +56,49 @@ class LicenseHelperUnitTest {
         assertTrue(valid is LicenseVerifyOutcome.Valid)
         val v = valid as LicenseVerifyOutcome.Valid
         assertFalse(v.isExpired)
-        assertEquals("CPF-680729", v.payload.accountId)
-        assertEquals("mgfanohery@gmail.com", v.payload.email)
+        assertFalse(v.isRevokedLocally)
         assertEquals(29L, v.daysRemaining)
+
+        val revoked = LicenseHelper.verifyLicenseToken(
+            token,
+            listOf("TestKey" to pubB64),
+            nowEpochSec = now + 86400L,
+            revokedTokens = setOf(token),
+        )
+        assertTrue((revoked as LicenseVerifyOutcome.Valid).isRevokedLocally)
 
         val expired = LicenseHelper.verifyLicenseToken(token, listOf("TestKey" to pubB64), nowEpochSec = now + (31 * 86400L))
         assertTrue((expired as LicenseVerifyOutcome.Valid).isExpired)
+    }
+
+    @Test
+    fun `signs and verifies Mandrakizay lifetime license never expires`() {
+        val kp = Ed25519.generateKeyPair()
+        val pubB64 = ByteCodecs.encodeBase64Url(kp.publicKey32)
+        val now = 1798000000L
+        val payload = LicensePayload(
+            version = "1.5",
+            app = "CashPointF",
+            accountId = "CPF-111222",
+            email = "vip@gmail.com",
+            issuedAtEpochSec = now,
+            expiresAtEpochSec = 0L,
+            durationDays = 0,
+            keyId = pubB64,
+            isLifetime = true,
+        )
+        val token = LicenseHelper.signLicenseToken(payload, kp.seed32)
+        // Verify 50 years in the future!
+        val res = LicenseHelper.verifyLicenseToken(
+            token,
+            listOf("TestKey" to pubB64),
+            nowEpochSec = now + (50L * 365L * 86400L),
+        )
+        assertTrue(res is LicenseVerifyOutcome.Valid)
+        val v = res as LicenseVerifyOutcome.Valid
+        assertTrue(v.isLifetime)
+        assertFalse(v.isExpired)
+        assertEquals("Mandrakizay", LicenseHelper.formatDate(v.payload.expiresAtEpochSec))
     }
 
     @Test

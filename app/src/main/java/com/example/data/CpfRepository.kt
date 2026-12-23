@@ -21,10 +21,11 @@ class CpfRepository(context: Context) {
         context.applicationContext,
         AppDatabase::class.java,
         "cpf_sign_local.db",
-    ).build()
+    ).addMigrations(MIGRATION_1_2).build()
 
     private val auditDao = db.auditDao()
     private val keyDao = db.savedKeyDao()
+    private val licenseDao = db.issuedLicenseDao()
 
     private val pinnedKey: SavedKey by lazy {
         val inspection = CryptoEngine.inspectKey(CryptoEngine.PINNED_DEFAULT_KEY_ID)
@@ -288,6 +289,57 @@ class CpfRepository(context: Context) {
             )
         )
     }
+
+    val issuedLicenses: Flow<List<IssuedLicense>> = licenseDao.observeAll().map { entities ->
+        entities.map { e ->
+            IssuedLicense(
+                id = e.id,
+                accountId = e.accountId,
+                email = e.email,
+                token = e.token,
+                issuedAtEpochSec = e.issuedAtEpochSec,
+                expiresAtEpochSec = e.expiresAtEpochSec,
+                durationDays = e.durationDays,
+                isLifetime = e.isLifetime,
+                isRevoked = e.isRevoked,
+                keyLabel = e.keyLabel,
+                note = e.note,
+            )
+        }
+    }
+
+    suspend fun saveIssuedLicense(
+        accountId: String,
+        email: String,
+        token: String,
+        issuedAtEpochSec: Long,
+        expiresAtEpochSec: Long,
+        durationDays: Int,
+        isLifetime: Boolean,
+        keyLabel: String,
+        note: String,
+    ) {
+        licenseDao.insert(
+            IssuedLicenseEntity(
+                accountId = accountId,
+                email = email,
+                token = token,
+                issuedAtEpochSec = issuedAtEpochSec,
+                expiresAtEpochSec = expiresAtEpochSec,
+                durationDays = durationDays,
+                isLifetime = isLifetime,
+                isRevoked = false,
+                keyLabel = keyLabel,
+                note = note,
+            )
+        )
+    }
+
+    suspend fun setLicenseRevoked(id: Long, revoked: Boolean) =
+        licenseDao.setRevoked(id, revoked)
+
+    suspend fun deleteIssuedLicense(id: Long) =
+        licenseDao.deleteById(id)
 
     suspend fun deleteAudit(id: Long) = auditDao.deleteById(id)
 

@@ -9,7 +9,8 @@ import java.util.TimeZone
 data class LicenseRequestData(
     val accountId: String = "",
     val email: String = "",
-    val durationDays: Int = 30,
+    val durationDays: Int = 30, // 0 = Lifetime / Mandrakizay
+    val isLifetime: Boolean = false,
     val note: String = "",
 )
 
@@ -19,9 +20,10 @@ data class LicensePayload(
     val accountId: String,
     val email: String,
     val issuedAtEpochSec: Long,
-    val expiresAtEpochSec: Long,
-    val durationDays: Int,
+    val expiresAtEpochSec: Long, // 0L when isLifetime == true
+    val durationDays: Int, // 0 when isLifetime == true
     val keyId: String,
+    val isLifetime: Boolean = false,
     val note: String = "",
 ) {
     fun toCanonicalJson(): String {
@@ -30,10 +32,13 @@ data class LicensePayload(
         sb.append("\"app\":\"${esc(app)}\",")
         sb.append("\"days\":$durationDays,")
         sb.append("\"email\":\"${esc(email)}\",")
-        sb.append("\"exp\":$expiresAtEpochSec,")
+        sb.append("\"exp\":${if (isLifetime) 0L else expiresAtEpochSec},")
         sb.append("\"iat\":$issuedAtEpochSec,")
         sb.append("\"id\":\"${esc(accountId)}\",")
         sb.append("\"keyId\":\"${esc(keyId)}\",")
+        if (isLifetime) {
+            sb.append("\"life\":true,")
+        }
         if (note.isNotBlank()) {
             sb.append("\"note\":\"${esc(note)}\",")
         }
@@ -61,6 +66,8 @@ sealed interface LicenseVerifyOutcome {
     data class Valid(
         val payload: LicensePayload,
         val isExpired: Boolean,
+        val isLifetime: Boolean,
+        val isRevokedLocally: Boolean,
         val daysRemaining: Long,
         val usedKeyLabel: String,
         val usedKeyId: String,
@@ -76,10 +83,11 @@ sealed interface LicenseVerifyOutcome {
 object LicenseHelper {
 
     const val TOKEN_PREFIX = "CPF1"
+    const val LIFETIME_DAYS = 0
 
     /**
      * Parses a pasted WhatsApp message OR a full https://wa.me/...?text=... URL
-     * to extract Account ID (e.g. CPF-680729), Gmail, and duration days.
+     * to extract Account ID (e.g. CPF-680729), Gmail, and duration days (0 = lifetime).
      */
     fun parseWhatsAppRequest(rawInput: String): LicenseRequestData? {
         val trimmed = rawInput.trim()
@@ -98,27 +106,31 @@ object LicenseHelper {
 
         val idRegex = Regex("""(?:CPF[-_ ]?[A-Za-z0-9]{4,12})""", RegexOption.IGNORE_CASE)
         val emailRegex = Regex("""[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}""")
+        val lifetimeRegex = Regex("""(mandrakizay|lifetime|forever|illimit[eé])""", RegexOption.IGNORE_CASE)
         val daysRegex = Regex("""(\d+)\s*(?:andro|days?|d\b)""", RegexOption.IGNORE_CASE)
         val monthsRegex = Regex("""(\d+)\s*(?:volana|mois|months?)""", RegexOption.IGNORE_CASE)
         val yearsRegex = Regex("""(\d+)\s*(?:taona|ans?|years?)""", RegexOption.IGNORE_CASE)
 
         val accountId = idRegex.find(decoded)?.value?.uppercase()?.replace(" ", "-") ?: ""
         val email = emailRegex.find(decoded)?.value?.lowercase() ?: ""
+        val isLife = lifetimeRegex.containsMatchIn(decoded)
         val days = when {
+            isLife -> LIFETIME_DAYS
             daysRegex.containsMatchIn(decoded) ->
-                daysRegex.find(decoded)!!.groupValues[1].toIntOrNull() ?: 30
+                (daysRegex.find(decoded)!!.groupValues[1].toIntOrNull() ?: 30).coerceIn(1, 3650)
             monthsRegex.containsMatchIn(decoded) ->
-                (monthsRegex.find(decoded)!!.groupValues[1].toIntOrNull() ?: 1) * 30
+                ((monthsRegex.find(decoded)!!.groupValues[1].toIntOrNull() ?: 1) * 30).coerceIn(1, 3650)
             yearsRegex.containsMatchIn(decoded) ->
-                (yearsRegex.find(decoded)!!.groupValues[1].toIntOrNull() ?: 1) * 365
+                ((yearsRegex.find(decoded)!!.groupValues[1].toIntOrNull() ?: 1) * 365).coerceIn(1, 3650)
             else -> 30
-        }.coerceIn(1, 3650)
+        }
 
         if (accountId.isEmpty() && email.isEmpty()) return null
         return LicenseRequestData(
             accountId = accountId,
             email = email,
             durationDays = days,
+            isLifetime = isLife,
         )
     }
 
@@ -143,6 +155,7 @@ object LicenseHelper {
         rawToken: String,
         candidateKeys: List<Pair<String, String>>, // (label, base64urlPubKey)
         nowEpochSec: Long = System.currentTimeMillis() / 1000L,
+        revokedTokens: Set<String> = emptySet(),
     ): LicenseVerifyOutcome {
         val cleaned = rawToken.trim().replace("\\s+".toRegex(), "")
         if (cleaned.isEmpty()) {
@@ -155,7 +168,7 @@ object LicenseHelper {
         if (parts.size != 3 || !parts[0].equals(TOKEN_PREFIX, ignoreCase = true)) {
             return LicenseVerifyOutcome.Invalid(
                 title = "Tsy lakile lisansa io",
-                message = "Ny lakile lisansa dia tokony hanomboka amin'ny 'CPF1.' (ohatra: CPF1.eyJh... .abcd...). Aza apetaka eto ny kaomandy Termux na rohy WhatsApp.",
+                message = "Ny lakile lisansa dia tokony hanomboka amin'ny 'CPF1.' (ohatra: CPF1.eyJh….abcd…). Aza apetaka eto ny kaomandy Termux na rohy WhatsApp.",
             )
         }
 
@@ -197,15 +210,24 @@ object LicenseHelper {
                     accountId = "—",
                     email = "—",
                     issuedAtEpochSec = nowEpochSec,
-                    expiresAtEpochSec = nowEpochSec,
+                    expiresAtEpochSec = 0L,
                     durationDays = 0,
                     keyId = pubB64,
+                    isLifetime = true,
                 )
-                val diffSec = validPayload.expiresAtEpochSec - nowEpochSec
-                val daysRemaining = if (diffSec >= 0) (diffSec + 86399L) / 86400L else diffSec / 86400L
+                val lifetime = validPayload.isLifetime || validPayload.expiresAtEpochSec == 0L
+                val isRevoked = revokedTokens.contains(cleaned)
+                val diffSec = if (lifetime) Long.MAX_VALUE else validPayload.expiresAtEpochSec - nowEpochSec
+                val daysRemaining = when {
+                    lifetime -> -1L
+                    diffSec >= 0 -> (diffSec + 86399L) / 86400L
+                    else -> diffSec / 86400L
+                }
                 return LicenseVerifyOutcome.Valid(
                     payload = validPayload,
-                    isExpired = diffSec < 0,
+                    isExpired = !lifetime && diffSec < 0,
+                    isLifetime = lifetime,
+                    isRevokedLocally = isRevoked,
                     daysRemaining = daysRemaining,
                     usedKeyLabel = label,
                     usedKeyId = pubB64,
@@ -239,21 +261,24 @@ object LicenseHelper {
         val email = str("email")
         val exp = num("exp") ?: return@runCatching null
         val iat = num("iat") ?: exp
-        val days = num("days")?.toInt() ?: ((exp - iat) / 86400L).toInt().coerceAtLeast(1)
+        val lifeFlag = Regex(""""life"\s*:\s*true""").containsMatchIn(json) || exp == 0L
+        val days = if (lifeFlag) 0 else (num("days")?.toInt() ?: ((exp - iat) / 86400L).toInt().coerceAtLeast(1))
         LicensePayload(
             version = str("v").ifBlank { "1.5" },
             app = str("app").ifBlank { "CashPointF" },
             accountId = id,
             email = email,
             issuedAtEpochSec = iat,
-            expiresAtEpochSec = exp,
+            expiresAtEpochSec = if (lifeFlag) 0L else exp,
             durationDays = days,
             keyId = str("keyId"),
+            isLifetime = lifeFlag,
             note = str("note"),
         )
     }.getOrNull()
 
     fun formatDate(epochSec: Long): String {
+        if (epochSec == 0L) return "Mandrakizay"
         val sdf = SimpleDateFormat("dd MMM yyyy", Locale.getDefault())
         sdf.timeZone = TimeZone.getDefault()
         return sdf.format(Date(epochSec * 1000L))
@@ -265,8 +290,13 @@ object LicenseHelper {
         appendLine()
         appendLine("• ID Kaonty: ${payload.accountId}")
         if (payload.email.isNotBlank()) appendLine("• Gmail: ${payload.email}")
-        appendLine("• Faharetany: ${payload.durationDays} andro")
-        appendLine("• Hifarana: ${formatDate(payload.expiresAtEpochSec)}")
+        if (payload.isLifetime || payload.expiresAtEpochSec == 0L) {
+            appendLine("• Faharetany: Maharitra mandrakizay")
+            appendLine("• Hifarana: Tsy misy fetra")
+        } else {
+            appendLine("• Faharetany: ${payload.durationDays} andro")
+            appendLine("• Hifarana: ${formatDate(payload.expiresAtEpochSec)}")
+        }
         appendLine()
         appendLine("Lakile lisansa (copy-paste):")
         append(token)

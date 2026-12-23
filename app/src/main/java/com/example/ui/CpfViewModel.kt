@@ -16,6 +16,7 @@ import com.example.data.CashPointFCloudClient
 import com.example.data.CloudCallResult
 import com.example.data.CloudConfig
 import com.example.data.CpfRepository
+import com.example.data.IssuedLicense
 import com.example.data.SavedKey
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -32,6 +33,7 @@ import kotlinx.coroutines.withContext
 
 enum class AppTab(val route: String) {
     LICENSE("license"),
+    REGISTRY("registry"),
     VERIFY("verify"),
     VAULT("vault"),
 }
@@ -39,7 +41,7 @@ enum class AppTab(val route: String) {
 data class LicenseUiState(
     val accountId: String = "",
     val email: String = "",
-    val durationDays: Int = 30,
+    val durationDays: Int = 30, // 0 = Mandrakizay (Lifetime)
     val note: String = "",
     val isSigning: Boolean = false,
     val error: String? = null,
@@ -52,7 +54,6 @@ data class SimpleVerifyUiState(
     val tokenInput: String = "",
     val isWorking: Boolean = false,
     val outcome: LicenseVerifyOutcome = LicenseVerifyOutcome.Idle,
-    // Optional raw mode for developers
     val showRawMode: Boolean = false,
     val rawPayload: String = "",
     val rawSignature: String = "",
@@ -73,6 +74,9 @@ class CpfViewModel(application: Application) : AndroidViewModel(application) {
     private val cloudClient = CashPointFCloudClient()
 
     val keys: StateFlow<List<SavedKey>> = repository.keys
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val issuedLicenses: StateFlow<List<IssuedLicense>> = repository.issuedLicenses
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val auditLogs: StateFlow<List<AuditRecord>> = repository.auditLogs
@@ -111,7 +115,12 @@ class CpfViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun updateDurationDays(days: Int) {
-        _licenseState.update { it.copy(durationDays = days.coerceIn(1, 3650), error = null) }
+        _licenseState.update {
+            it.copy(
+                durationDays = if (days <= 0) 0 else days.coerceIn(1, 3650),
+                error = null,
+            )
+        }
     }
 
     fun updateNote(v: String) {
@@ -132,7 +141,7 @@ class CpfViewModel(application: Application) : AndroidViewModel(application) {
             it.copy(
                 accountId = parsed.accountId.ifBlank { it.accountId },
                 email = parsed.email.ifBlank { it.email },
-                durationDays = parsed.durationDays,
+                durationDays = if (parsed.isLifetime) 0 else parsed.durationDays,
                 error = null,
             )
         }
@@ -156,12 +165,13 @@ class CpfViewModel(application: Application) : AndroidViewModel(application) {
 
         _licenseState.update { it.copy(isSigning = true, error = null) }
         viewModelScope.launch {
+            val isLife = s.durationDays <= 0
             val result = withContext(Dispatchers.Default) {
                 runCatching {
                     val seed = repository.decryptSeed(signingKey)
                         ?: error("Tsy voavaha ny private seed voatahiry.")
                     val nowSec = System.currentTimeMillis() / 1000L
-                    val expSec = nowSec + (s.durationDays.toLong() * 86400L)
+                    val expSec = if (isLife) 0L else nowSec + (s.durationDays.toLong() * 86400L)
                     val payload = LicensePayload(
                         version = "1.5",
                         app = "CashPointF",
@@ -169,8 +179,9 @@ class CpfViewModel(application: Application) : AndroidViewModel(application) {
                         email = s.email.trim(),
                         issuedAtEpochSec = nowSec,
                         expiresAtEpochSec = expSec,
-                        durationDays = s.durationDays,
+                        durationDays = if (isLife) 0 else s.durationDays,
                         keyId = signingKey.keyValue,
+                        isLifetime = isLife,
                         note = s.note.trim(),
                     )
                     val token = LicenseHelper.signLicenseToken(payload, seed)
@@ -188,16 +199,31 @@ class CpfViewModel(application: Application) : AndroidViewModel(application) {
                         usedKeyLabel = signingKey.label,
                     )
                 }
+                // Save automatically to the Alalana registry!
+                repository.saveIssuedLicense(
+                    accountId = payload.accountId,
+                    email = payload.email,
+                    token = token,
+                    issuedAtEpochSec = payload.issuedAtEpochSec,
+                    expiresAtEpochSec = payload.expiresAtEpochSec,
+                    durationDays = payload.durationDays,
+                    isLifetime = payload.isLifetime,
+                    keyLabel = signingKey.label,
+                    note = payload.note,
+                )
+                val expiryText = if (payload.isLifetime) "Mandrakizay"
+                else "Hifarana: ${LicenseHelper.formatDate(payload.expiresAtEpochSec)}"
                 repository.logAudit(
                     type = AuditType.SIGN,
-                    status = "LISANSA",
+                    status = if (payload.isLifetime) "MANDRAKIZAY" else "LISANSA",
                     isSuccess = true,
                     algorithm = "Ed25519",
                     keyId = signingKey.keyValue,
-                    payload = "${payload.accountId} | ${payload.email} | ${payload.durationDays} andro",
+                    payload = "${payload.accountId} | ${payload.email} | ${if (payload.isLifetime) "Mandrakizay" else "${payload.durationDays} andro"}",
                     signature = token,
-                    details = "Hifarana: ${LicenseHelper.formatDate(payload.expiresAtEpochSec)}",
+                    details = expiryText,
                 )
+                emitMessage("Voatahiry ao amin'ny Alalana!")
             }.onFailure { err ->
                 _licenseState.update {
                     it.copy(isSigning = false, error = err.message ?: "Tsy nahomby ny fanaovana lisansa.")
@@ -208,6 +234,10 @@ class CpfViewModel(application: Application) : AndroidViewModel(application) {
 
     fun sendLicenseToVerify() {
         val token = _licenseState.value.generatedToken ?: return
+        verifySpecificToken(token)
+    }
+
+    fun verifySpecificToken(token: String) {
         _verifyState.update {
             it.copy(
                 tokenInput = token,
@@ -217,6 +247,22 @@ class CpfViewModel(application: Application) : AndroidViewModel(application) {
         }
         _currentTab.value = AppTab.VERIFY
         verifyLicense()
+    }
+
+    // --- REGISTRY (ALALANA) ACTIONS ---
+    fun toggleLicenseRevoked(license: IssuedLicense) {
+        viewModelScope.launch {
+            val newRevoked = !license.isRevoked
+            repository.setLicenseRevoked(license.id, newRevoked)
+            emitMessage(if (newRevoked) "${license.accountId} notapahana (TAPAKA)" else "${license.accountId} novelomina indray!")
+        }
+    }
+
+    fun deleteIssuedLicense(license: IssuedLicense) {
+        viewModelScope.launch {
+            repository.deleteIssuedLicense(license.id)
+            emitMessage("${license.accountId} voafafa")
+        }
     }
 
     // --- VERIFY ACTIONS ---
@@ -252,28 +298,37 @@ class CpfViewModel(application: Application) : AndroidViewModel(application) {
                 .ifEmpty {
                     listOf(CryptoEngine.PINNED_KEY_LABEL to CryptoEngine.PINNED_DEFAULT_KEY_ID)
                 }
+            val revokedSet = issuedLicenses.value
+                .filter { it.isRevoked }
+                .map { it.token.trim().replace("\\s+".toRegex(), "") }
+                .toSet()
 
             val outcome = withContext(Dispatchers.Default) {
-                LicenseHelper.verifyLicenseToken(input, candidates)
+                LicenseHelper.verifyLicenseToken(
+                    rawToken = input,
+                    candidateKeys = candidates,
+                    revokedTokens = revokedSet,
+                )
             }
             _verifyState.update { it.copy(isWorking = false, outcome = outcome) }
 
             val (status, ok, summary, detail) = when (outcome) {
                 is LicenseVerifyOutcome.Valid -> {
-                    val label = if (outcome.isExpired) "LANY DATY" else "MARINA"
+                    val label = when {
+                        outcome.isRevokedLocally -> "TAPAKA"
+                        outcome.isExpired -> "LANY DATY"
+                        outcome.isLifetime -> "MANDRAKIZAY"
+                        else -> "MARINA"
+                    }
                     listOf(
                         label,
-                        (!outcome.isExpired).toString(),
+                        (!outcome.isRevokedLocally && !outcome.isExpired).toString(),
                         "${outcome.payload.accountId} | ${outcome.payload.email}",
-                        "Hifarana: ${LicenseHelper.formatDate(outcome.payload.expiresAtEpochSec)}",
+                        if (outcome.isLifetime) "Maharitra mandrakizay"
+                        else "Hifarana: ${LicenseHelper.formatDate(outcome.payload.expiresAtEpochSec)}",
                     )
                 }
-                is LicenseVerifyOutcome.Invalid -> listOf(
-                    "DISO",
-                    "false",
-                    outcome.title,
-                    outcome.message,
-                )
+                is LicenseVerifyOutcome.Invalid -> listOf("DISO", "false", outcome.title, outcome.message)
                 LicenseVerifyOutcome.Idle -> return@launch
             }
             repository.logAudit(
@@ -306,30 +361,21 @@ class CpfViewModel(application: Application) : AndroidViewModel(application) {
                         error("Tokony ho 64 bytes ny Ed25519 signature (nahita ${sig.size} bytes).")
                     }
                     val msg = s.rawPayload.toByteArray(Charsets.UTF_8)
-                    val matched = keys.value
+                    keys.value
                         .filter { it.algorithm == CryptoAlgorithm.ED25519 }
                         .firstOrNull { key ->
                             val pub = runCatching { ByteCodecs.decodeBase64Flexible(key.keyValue) }.getOrNull()
                             pub != null && pub.size == 32 && CryptoEngine.verifyEd25519(msg, sig, pub)
                         }
-                    matched
                 }
             }
             res.onSuccess { matchedKey ->
-                if (matchedKey != null) {
-                    _verifyState.update {
-                        it.copy(
-                            rawIsValid = true,
-                            rawStatusMessage = "MARINA ny sonia (Key: ${matchedKey.label})",
-                        )
-                    }
-                } else {
-                    _verifyState.update {
-                        it.copy(
-                            rawIsValid = false,
-                            rawStatusMessage = "DISO — tsy mifanaraka amin'ny lakile voatahiry.",
-                        )
-                    }
+                _verifyState.update {
+                    it.copy(
+                        rawIsValid = matchedKey != null,
+                        rawStatusMessage = if (matchedKey != null) "MARINA ny sonia (${matchedKey.label})"
+                        else "DISO — tsy mifanaraka amin'ny lakile voatahiry.",
+                    )
                 }
             }.onFailure { err ->
                 _verifyState.update {
@@ -419,10 +465,7 @@ class CpfViewModel(application: Application) : AndroidViewModel(application) {
 
     fun loadHistoryToken(record: AuditRecord) {
         if (record.signaturePreview.startsWith("CPF1")) {
-            _verifyState.update {
-                it.copy(tokenInput = record.signaturePreview, showRawMode = false)
-            }
-            _currentTab.value = AppTab.VERIFY
+            verifySpecificToken(record.signaturePreview)
         }
     }
 

@@ -195,15 +195,26 @@ fun VerifyScreen(
             ) {
                 when (val res = state.outcome) {
                     is LicenseVerifyOutcome.Valid -> {
+                        val revoked = res.isRevokedLocally
                         val expired = res.isExpired
+                        val blocked = revoked || expired
+                        val lifetime = res.isLifetime && !blocked
                         Surface(
                             shape = MaterialTheme.shapes.large,
-                            color = if (expired) MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.7f)
-                            else MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f),
+                            color = when {
+                                revoked -> MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.7f)
+                                expired -> MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.7f)
+                                lifetime -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f)
+                                else -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
+                            },
                             border = BorderStroke(
                                 1.5.dp,
-                                if (expired) MaterialTheme.colorScheme.tertiary
-                                else MaterialTheme.colorScheme.primary,
+                                when {
+                                    revoked -> MaterialTheme.colorScheme.error
+                                    expired -> MaterialTheme.colorScheme.tertiary
+                                    lifetime -> MaterialTheme.colorScheme.secondary
+                                    else -> MaterialTheme.colorScheme.primary
+                                },
                             ),
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -218,23 +229,43 @@ fun VerifyScreen(
                                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 ) {
                                     Icon(
-                                        imageVector = if (expired) Icons.Rounded.Schedule else Icons.Rounded.CheckCircle,
+                                        imageVector = when {
+                                            revoked -> Icons.Rounded.GppBad
+                                            expired -> Icons.Rounded.Schedule
+                                            else -> Icons.Rounded.CheckCircle
+                                        },
                                         contentDescription = stringResource(R.string.cd_result_icon),
-                                        tint = if (expired) MaterialTheme.colorScheme.tertiary
-                                        else MaterialTheme.colorScheme.primary,
+                                        tint = when {
+                                            revoked -> MaterialTheme.colorScheme.error
+                                            expired -> MaterialTheme.colorScheme.tertiary
+                                            lifetime -> MaterialTheme.colorScheme.secondary
+                                            else -> MaterialTheme.colorScheme.primary
+                                        },
                                         modifier = Modifier.size(32.dp),
                                     )
                                     Column {
                                         Text(
-                                            text = if (expired) stringResource(R.string.verify_expired_title)
-                                            else stringResource(R.string.verify_valid_title),
+                                            text = when {
+                                                revoked -> "LISANSA TAPAKA (REVOKED)"
+                                                expired -> stringResource(R.string.verify_expired_title)
+                                                lifetime -> "LISANSA MANDRAKIZAY"
+                                                else -> stringResource(R.string.verify_valid_title)
+                                            },
                                             style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                                            color = if (expired) MaterialTheme.colorScheme.onTertiaryContainer
-                                            else MaterialTheme.colorScheme.onPrimaryContainer,
+                                            color = when {
+                                                revoked -> MaterialTheme.colorScheme.onErrorContainer
+                                                expired -> MaterialTheme.colorScheme.onTertiaryContainer
+                                                lifetime -> MaterialTheme.colorScheme.onSecondaryContainer
+                                                else -> MaterialTheme.colorScheme.onPrimaryContainer
+                                            },
                                         )
                                         Text(
-                                            text = if (expired) "Lany daty (${-res.daysRemaining} andro lasa)"
-                                            else "Mbola mandeha (${res.daysRemaining} andro sisa)",
+                                            text = when {
+                                                revoked -> "Notapahanao tao amin'ny lisitry ny Alalana."
+                                                expired -> "Lany daty (${-res.daysRemaining} andro lasa)"
+                                                lifetime -> "Marina • Tsy misy fetra daty"
+                                                else -> "Mbola mandeha (${res.daysRemaining} andro sisa)"
+                                            },
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
@@ -247,8 +278,15 @@ fun VerifyScreen(
                                 if (res.payload.email.isNotBlank()) {
                                     InfoRow("Gmail", res.payload.email)
                                 }
-                                InfoRow("Hifarana", LicenseHelper.formatDate(res.payload.expiresAtEpochSec))
-                                InfoRow("Faharetany", "${res.payload.durationDays} andro")
+                                InfoRow(
+                                    "Hifarana",
+                                    if (res.isLifetime) "Mandrakizay (Tsy misy fetra)"
+                                    else LicenseHelper.formatDate(res.payload.expiresAtEpochSec),
+                                )
+                                InfoRow(
+                                    "Faharetany",
+                                    if (res.isLifetime) "Mandrakizay" else "${res.payload.durationDays} andro",
+                                )
                                 if (res.payload.note.isNotBlank()) {
                                     InfoRow("Fanamarihana", res.payload.note)
                                 }

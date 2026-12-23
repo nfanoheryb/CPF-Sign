@@ -11,9 +11,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Draw
+import androidx.compose.material.icons.outlined.FormatListBulleted
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material.icons.rounded.Draw
+import androidx.compose.material.icons.rounded.FormatListBulleted
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.Icon
@@ -38,6 +40,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.R
 import com.example.ui.screens.LicenseScreen
+import com.example.ui.screens.LicensesListScreen
 import com.example.ui.screens.VaultScreen
 import com.example.ui.screens.VerifyScreen
 
@@ -51,6 +54,7 @@ private data class NavItem(
 
 private val NAV_ITEMS = listOf(
     NavItem(AppTab.LICENSE, R.string.nav_license, Icons.Rounded.Draw, Icons.Outlined.Draw, "nav_license"),
+    NavItem(AppTab.REGISTRY, R.string.nav_registry, Icons.Rounded.FormatListBulleted, Icons.Outlined.FormatListBulleted, "nav_registry"),
     NavItem(AppTab.VERIFY, R.string.nav_verify, Icons.Rounded.VerifiedUser, Icons.Outlined.VerifiedUser, "nav_verify"),
     NavItem(AppTab.VAULT, R.string.nav_vault, Icons.Rounded.Key, Icons.Outlined.Key, "nav_vault"),
 )
@@ -59,6 +63,7 @@ private val NAV_ITEMS = listOf(
 fun CpfSignApp(viewModel: CpfViewModel = viewModel()) {
     val currentTab by viewModel.currentTab.collectAsStateWithLifecycle()
     val keys by viewModel.keys.collectAsStateWithLifecycle()
+    val issuedLicenses by viewModel.issuedLicenses.collectAsStateWithLifecycle()
     val logs by viewModel.auditLogs.collectAsStateWithLifecycle()
     val licenseState by viewModel.licenseState.collectAsStateWithLifecycle()
     val verifyState by viewModel.verifyState.collectAsStateWithLifecycle()
@@ -155,6 +160,13 @@ fun CpfSignApp(viewModel: CpfViewModel = viewModel()) {
                             onSendToVerify = viewModel::sendLicenseToVerify,
                             onQuickCreateKey = { viewModel.generateEd25519Key() },
                             onOpenVault = { viewModel.selectTab(AppTab.VAULT) },
+                            onShowMessage = viewModel::emitMessage,
+                        )
+                        AppTab.REGISTRY -> LicensesListScreen(
+                            licenses = issuedLicenses,
+                            onToggleRevoked = viewModel::toggleLicenseRevoked,
+                            onVerifyToken = viewModel::verifySpecificToken,
+                            onDeleteLicense = viewModel::deleteIssuedLicense,
                             onShowMessage = viewModel::emitMessage,
                         )
                         AppTab.VERIFY -> VerifyScreen(

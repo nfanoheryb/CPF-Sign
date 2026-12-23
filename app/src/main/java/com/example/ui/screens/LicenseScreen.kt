@@ -77,6 +77,7 @@ private val DURATION_PRESETS = listOf(
     90 to "3 Volana",
     180 to "6 Volana",
     365 to "1 Taona",
+    0 to "Mandrakizay",
 )
 
 @Composable
@@ -98,9 +99,13 @@ fun LicenseScreen(
 ) {
     val context = LocalContext.current
     val signingKey = keys.firstOrNull { it.canSign && it.algorithm == CryptoAlgorithm.ED25519 }
-    val previewExpiry = LicenseHelper.formatDate(
-        (System.currentTimeMillis() / 1000L) + (state.durationDays.toLong() * 86400L)
-    )
+    val previewExpiry = if (state.durationDays <= 0) {
+        "Tsy misy fetra"
+    } else {
+        LicenseHelper.formatDate(
+            (System.currentTimeMillis() / 1000L) + (state.durationDays.toLong() * 86400L)
+        )
+    }
 
     Box(
         modifier = modifier.fillMaxSize(),
@@ -394,7 +399,8 @@ fun LicenseScreen(
                                         color = MaterialTheme.colorScheme.onPrimaryContainer,
                                     )
                                     Text(
-                                        text = "${payload.accountId} • Hifarana ${LicenseHelper.formatDate(payload.expiresAtEpochSec)}",
+                                        text = if (payload.isLifetime) "${payload.accountId} • Maharitra mandrakizay"
+                                        else "${payload.accountId} • Hifarana ${LicenseHelper.formatDate(payload.expiresAtEpochSec)}",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
