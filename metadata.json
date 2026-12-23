@@ -1,0 +1,6 @@
+{
+  "name": "CPF Sign",
+  "description": "Sign and verify tool with pinned key 7FdldnjVKDQt7JwzEeKQE1E5zrdK5iN8WZuggtQLfdo for CashPointF Cloud v1.5.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
