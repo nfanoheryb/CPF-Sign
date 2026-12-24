@@ -22,6 +22,9 @@
     <string name="cd_cloud_status">Cloud connection status</string>
     <string name="cd_verify_banner">Cryptographic verification banner</string>
     <string name="cd_result_icon">Verification result icon</string>
+    <string name="cd_pin_emblem">Security lock icon</string>
+    <string name="cd_pin_backspace">Delete last digit</string>
+    <string name="cd_lock_app">Lock app now</string>
     <string name="copied_snackbar">Nadika (Copied)</string>
     <string name="pinned_badge">PINNED KEY</string>
     <string name="public_only_badge">PUBLIC ONLY</string>
@@ -47,7 +50,7 @@
     <string name="verify_title">Hamarina Lisansa</string>
     <string name="verify_subtitle">Apetaho eto ny lakile lisansa CPF1…</string>
     <string name="verify_token_label">Lakile Lisansa</string>
-    <string name="verify_token_hint">Apetaho eto ny lakile manomboka amin\'ny CPF1.</string>
+    <string name="verify_token_hint">Apetaho eto ny lakile manomboka amin\'ny CPF1. na CPF1-</string>
     <string name="verify_action">Hamarina Lisansa</string>
     <string name="verify_valid_title">LISANSA MARINA</string>
     <string name="verify_expired_title">MARINA FA LANY DATY</string>
@@ -89,4 +92,19 @@
     <string name="verify_signature_hint">Apetaho eto ny signature Base64url…</string>
     <string name="verify_hmac_secret_label">HMAC Secret</string>
     <string name="verify_hmac_secret_hint">Ampidiro ny shared secret…</string>
+
+    <!-- PIN Lock Screen -->
+    <string name="pin_unlock_title">Ampidiro ny Kaody</string>
+    <string name="pin_unlock_subtitle">Kaody 4 isa hidirana amin\'ny CPF Sign</string>
+    <string name="pin_setup_title">Mamorona Kaody Miditra</string>
+    <string name="pin_setup_subtitle">Safidio kaody 4 isa hiarovana ny lakile</string>
+    <string name="pin_new_title">Kaody PIN Vaovao</string>
+    <string name="pin_confirm_title">Hamafiso ny Kaody</string>
+    <string name="pin_confirm_subtitle">Avereno ampidirina ilay kaody 4 isa</string>
+    <string name="pin_verify_old_title">Kaody Taloha</string>
+    <string name="pin_verify_old_subtitle">Ampidiro aloha ny kaody ampiasaina izao</string>
+    <string name="pin_security_footer">Voatahiry voaarovy (AES-256 + SHA-256)</string>
+    <string name="vault_pin_title">Kaody Miditra (PIN)</string>
+    <string name="vault_pin_enabled">Voahidy kaody 4 isa</string>
+    <string name="vault_pin_disabled">Tsy mbola mihidy</string>
 </resources>

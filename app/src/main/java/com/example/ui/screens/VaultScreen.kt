@@ -32,10 +32,12 @@ import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -45,6 +47,7 @@ import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -69,6 +72,7 @@ import com.example.data.AuditRecord
 import com.example.data.CloudConfig
 import com.example.data.KeyOrigin
 import com.example.data.SavedKey
+import com.example.ui.AppLockUiState
 import com.example.ui.CloudUiState
 import com.example.ui.components.KeyInspectorSheet
 import com.example.ui.components.StatusBadge
@@ -85,6 +89,12 @@ fun VaultScreen(
     keys: List<SavedKey>,
     logs: List<AuditRecord>,
     cloudState: CloudUiState,
+    lockState: AppLockUiState,
+    onTogglePinLock: (Boolean) -> Unit,
+    onChangePin: () -> Unit,
+    onRemovePin: () -> Unit,
+    onToggleAutoLockBg: (Boolean) -> Unit,
+    onLockNow: () -> Unit,
     onGenerateEd25519: (String) -> Unit,
     onImportSeed: (String, String) -> Unit,
     onImportPublicKey: (String, String) -> Unit,
@@ -173,6 +183,16 @@ fun VaultScreen(
                     modifier = Modifier.weight(1f),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
+                    item(key = "pin_lock_settings_card") {
+                        PinSettingsCard(
+                            lockState = lockState,
+                            onTogglePinLock = onTogglePinLock,
+                            onChangePin = onChangePin,
+                            onRemovePin = onRemovePin,
+                            onToggleAutoLockBg = onToggleAutoLockBg,
+                            onLockNow = onLockNow,
+                        )
+                    }
                     items(keys, key = { it.id }) { key ->
                         SimpleKeyCard(
                             key = key,
@@ -629,3 +649,138 @@ private fun SimpleImportDialog(
         },
     )
 }
+
+@Composable
+private fun PinSettingsCard(
+    lockState: AppLockUiState,
+    onTogglePinLock: (Boolean) -> Unit,
+    onChangePin: () -> Unit,
+    onRemovePin: () -> Unit,
+    onToggleAutoLockBg: (Boolean) -> Unit,
+    onLockNow: () -> Unit,
+) {
+    Surface(
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        border = BorderStroke(
+            if (lockState.isEnabled) 1.5.dp else 1.dp,
+            if (lockState.isEnabled) MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
+            else MaterialTheme.colorScheme.outlineVariant,
+        ),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("vault_pin_card"),
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Lock,
+                    contentDescription = null,
+                    tint = if (lockState.isEnabled) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(22.dp),
+                )
+                Spacer(Modifier.width(10.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.vault_pin_title),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = stringResource(
+                            if (lockState.isEnabled) R.string.vault_pin_enabled
+                            else R.string.vault_pin_disabled
+                        ),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(
+                    checked = lockState.isEnabled,
+                    onCheckedChange = onTogglePinLock,
+                    modifier = Modifier.testTag("vault_pin_switch"),
+                )
+            }
+
+            if (lockState.hasPinSet) {
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Hidio ho azy rehefa miala (>30s)",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            text = "Tsy manelingelina rehefa mandeha WhatsApp vetivety",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(
+                        checked = lockState.autoLockOnBackground,
+                        onCheckedChange = onToggleAutoLockBg,
+                        modifier = Modifier.testTag("vault_pin_autolock_switch"),
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                OutlinedButton(
+                    onClick = onChangePin,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("vault_pin_change_btn"),
+                ) {
+                    Text(
+                        text = if (lockState.hasPinSet) "Hanova PIN" else "Hamorona PIN",
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
+                if (lockState.hasPinSet) {
+                    Button(
+                        onClick = onLockNow,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("vault_pin_lock_now_btn"),
+                    ) {
+                        Icon(Icons.Rounded.Lock, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Hidio izao", maxLines = 1, softWrap = false)
+                    }
+                }
+            }
+
+            if (lockState.hasPinSet) {
+                TextButton(
+                    onClick = onRemovePin,
+                    modifier = Modifier
+                        .align(Alignment.End)
+                        .testTag("vault_pin_remove_btn"),
+                ) {
+                    Text(
+                        text = "Fafao ny PIN",
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.labelMedium,
+                    )
+                }
+            }
+        }
+    }
+}
+

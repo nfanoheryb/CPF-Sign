@@ -31,6 +31,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Draw
 import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.Button
@@ -95,6 +96,8 @@ fun LicenseScreen(
     onQuickCreateKey: () -> Unit,
     onOpenVault: () -> Unit,
     onShowMessage: (String) -> Unit,
+    showLockButton: Boolean = false,
+    onLockClick: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -137,12 +140,26 @@ fun LicenseScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                if (state.accountId.isNotEmpty() || state.email.isNotEmpty() || state.generatedToken != null) {
-                    IconButton(onClick = onClearForm) {
-                        Icon(
-                            Icons.Outlined.Clear,
-                            contentDescription = stringResource(R.string.cd_clear),
-                        )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (showLockButton) {
+                        IconButton(
+                            onClick = onLockClick,
+                            modifier = Modifier.testTag("license_lock_now_btn"),
+                        ) {
+                            Icon(
+                                Icons.Rounded.Lock,
+                                contentDescription = stringResource(R.string.cd_lock_app),
+                                tint = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                    }
+                    if (state.accountId.isNotEmpty() || state.email.isNotEmpty() || state.generatedToken != null) {
+                        IconButton(onClick = onClearForm) {
+                            Icon(
+                                Icons.Outlined.Clear,
+                                contentDescription = stringResource(R.string.cd_clear),
+                            )
+                        }
                     }
                 }
             }

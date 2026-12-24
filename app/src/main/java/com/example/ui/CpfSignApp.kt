@@ -28,6 +28,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -36,11 +37,16 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.R
 import com.example.ui.screens.LicenseScreen
 import com.example.ui.screens.LicensesListScreen
+import com.example.ui.screens.PinLockScreen
+import com.example.ui.screens.PinScreenMode
 import com.example.ui.screens.VaultScreen
 import com.example.ui.screens.VerifyScreen
 
@@ -68,13 +74,45 @@ fun CpfSignApp(viewModel: CpfViewModel = viewModel()) {
     val licenseState by viewModel.licenseState.collectAsStateWithLifecycle()
     val verifyState by viewModel.verifyState.collectAsStateWithLifecycle()
     val cloudState by viewModel.cloudState.collectAsStateWithLifecycle()
+    val lockState by viewModel.lockState.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_STOP -> viewModel.onAppBackgrounded()
+                Lifecycle.Event.ON_START -> viewModel.onAppForegrounded()
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     LaunchedEffect(Unit) {
         viewModel.messages.collect { message ->
             snackbarHostState.showSnackbar(message)
         }
+    }
+
+    val activePinMode = lockState.activePinMode
+    if (activePinMode != null) {
+        BackHandler(enabled = lockState.isSettingsFlow || activePinMode == PinScreenMode.SETUP) {
+            viewModel.cancelPinSettingsFlow()
+        }
+        PinLockScreen(
+            mode = activePinMode,
+            canSkipOrCancel = lockState.isSettingsFlow || activePinMode == PinScreenMode.SETUP,
+            skipLabel = if (lockState.isSettingsFlow) "Ajanony" else "Mandalo aloha",
+            onVerifyPin = viewModel::verifyPin,
+            onPinCreated = viewModel::onPinCreated,
+            onOldPinVerified = viewModel::onOldPinVerified,
+            onUnlocked = viewModel::onUnlocked,
+            onSkipOrCancel = viewModel::cancelPinSettingsFlow,
+        )
+        return
     }
 
     BackHandler(enabled = currentTab != AppTab.LICENSE) {
@@ -161,6 +199,8 @@ fun CpfSignApp(viewModel: CpfViewModel = viewModel()) {
                             onQuickCreateKey = { viewModel.generateEd25519Key() },
                             onOpenVault = { viewModel.selectTab(AppTab.VAULT) },
                             onShowMessage = viewModel::emitMessage,
+                            showLockButton = lockState.hasPinSet,
+                            onLockClick = viewModel::lockNow,
                         )
                         AppTab.REGISTRY -> LicensesListScreen(
                             licenses = issuedLicenses,
@@ -183,6 +223,12 @@ fun CpfSignApp(viewModel: CpfViewModel = viewModel()) {
                             keys = keys,
                             logs = logs,
                             cloudState = cloudState,
+                            lockState = lockState,
+                            onTogglePinLock = viewModel::requestTogglePinLock,
+                            onChangePin = viewModel::startPinChangeFromSettings,
+                            onRemovePin = viewModel::requestRemovePin,
+                            onToggleAutoLockBg = viewModel::setAutoLockOnBackground,
+                            onLockNow = viewModel::lockNow,
                             onGenerateEd25519 = viewModel::generateEd25519Key,
                             onImportSeed = viewModel::importEd25519Seed,
                             onImportPublicKey = viewModel::importPublicKey,

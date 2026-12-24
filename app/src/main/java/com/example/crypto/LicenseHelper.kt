@@ -149,7 +149,8 @@ object LicenseHelper {
     }
 
     /**
-     * Decodes a CPF1.<payload>.<sig> token and verifies it against the provided public keys.
+     * Decodes a CPF1.<payload>.<sig> OR CPF1-<payload>.<sig> (or CPF1-<payload>-<sig>) token
+     * and verifies it against the provided public keys.
      */
     fun verifyLicenseToken(
         rawToken: String,
@@ -161,19 +162,20 @@ object LicenseHelper {
         if (cleaned.isEmpty()) {
             return LicenseVerifyOutcome.Invalid(
                 title = "Tsy misy lakile",
-                message = "Apetaho aloha ny lakile lisansa (manomboka amin'ny CPF1.).",
+                message = "Apetaho aloha ny lakile lisansa (manomboka amin'ny CPF1. na CPF1-).",
             )
         }
-        val parts = cleaned.split('.')
-        if (parts.size != 3 || !parts[0].equals(TOKEN_PREFIX, ignoreCase = true)) {
+        val parts = parseTokenParts(cleaned)
+        if (parts == null) {
             return LicenseVerifyOutcome.Invalid(
                 title = "Tsy lakile lisansa io",
-                message = "Ny lakile lisansa dia tokony hanomboka amin'ny 'CPF1.' (ohatra: CPF1.eyJh….abcd…). Aza apetaka eto ny kaomandy Termux na rohy WhatsApp.",
+                message = "Ny lakile lisansa dia tokony hanomboka amin'ny 'CPF1.' na 'CPF1-'. Aza apetaka eto ny kaomandy Termux na rohy WhatsApp.",
             )
         }
+        val (payloadB64, sigB64) = parts
 
         val payloadBytes = try {
-            ByteCodecs.decodeBase64Flexible(parts[1])
+            ByteCodecs.decodeBase64Flexible(payloadB64)
         } catch (_: Exception) {
             return LicenseVerifyOutcome.Invalid(
                 title = "Endrika diso",
@@ -182,7 +184,7 @@ object LicenseHelper {
         }
 
         val sigBytes = try {
-            ByteCodecs.decodeBase64Flexible(parts[2])
+            ByteCodecs.decodeBase64Flexible(sigB64)
         } catch (_: Exception) {
             return LicenseVerifyOutcome.Invalid(
                 title = "Sonia diso",
@@ -240,6 +242,34 @@ object LicenseHelper {
             message = "Tsy mifanaraka amin'ny lakile voatahiry ity lisansa ity, na novaina ny votoatiny.",
             payload = payload,
         )
+    }
+
+    /**
+     * Parses `CPF1.<payload>.<sig>`, `CPF1-<payload>.<sig>`, or `CPF1-<payload>-<sig>` tokens.
+     * Note: Base64url may itself contain `-`, so dot-splitting is preferred first.
+     */
+    private fun parseTokenParts(cleaned: String): Pair<String, String>? {
+        val prefixLen = TOKEN_PREFIX.length
+        if (cleaned.length <= prefixLen + 2) return null
+        if (!cleaned.substring(0, prefixLen).equals(TOKEN_PREFIX, ignoreCase = true)) return null
+        val sep = cleaned[prefixLen]
+        if (sep != '.' && sep != '-') return null
+
+        val rest = cleaned.substring(prefixLen + 1)
+        val dotParts = rest.split('.')
+        if (dotParts.size == 2 && dotParts[0].isNotBlank() && dotParts[1].isNotBlank()) {
+            return dotParts[0] to dotParts[1]
+        }
+        // Fallback for `CPF1-<b64u_payload>-<86char_b64u_sig>`: Ed25519 64B sig is 86 chars in unpadded base64url (88 padded)
+        if (sep == '-' && rest.length > 90) {
+            for (sigLen in listOf(86, 88)) {
+                val splitIdx = rest.length - sigLen - 1
+                if (splitIdx > 4 && rest[splitIdx] == '-') {
+                    return rest.substring(0, splitIdx) to rest.substring(splitIdx + 1)
+                }
+            }
+        }
+        return null
     }
 
     fun parsePayloadJson(json: String): LicensePayload? = runCatching {

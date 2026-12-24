@@ -110,4 +110,33 @@ class LicenseHelperUnitTest {
         assertTrue(res is LicenseVerifyOutcome.Invalid)
         assertTrue((res as LicenseVerifyOutcome.Invalid).message.contains("CPF1."))
     }
+
+    @Test
+    fun `verifies both CPF1- dot and hyphen separated license tokens`() {
+        val kp = Ed25519.generateKeyPair()
+        val pubB64 = ByteCodecs.encodeBase64Url(kp.publicKey32)
+        val now = 1798000000L
+        val payload = LicensePayload(
+            version = "1.5",
+            app = "CashPointF",
+            accountId = "CPF-680729",
+            email = "mgfanohery@gmail.com",
+            issuedAtEpochSec = now,
+            expiresAtEpochSec = now + (30 * 86400L),
+            durationDays = 30,
+            keyId = pubB64,
+        )
+        val dotToken = LicenseHelper.signLicenseToken(payload, kp.seed32)
+        val parts = dotToken.removePrefix("CPF1.").split('.')
+
+        val hyphenDotToken = "CPF1-${parts[0]}.${parts[1]}"
+        val hyphenOnlyToken = "CPF1-${parts[0]}-${parts[1]}"
+
+        val res1 = LicenseHelper.verifyLicenseToken(hyphenDotToken, listOf("K" to pubB64), nowEpochSec = now + 100)
+        val res2 = LicenseHelper.verifyLicenseToken(hyphenOnlyToken, listOf("K" to pubB64), nowEpochSec = now + 100)
+        assertTrue(res1 is LicenseVerifyOutcome.Valid)
+        assertTrue(res2 is LicenseVerifyOutcome.Valid)
+        assertEquals("CPF-680729", (res1 as LicenseVerifyOutcome.Valid).payload.accountId)
+        assertEquals("CPF-680729", (res2 as LicenseVerifyOutcome.Valid).payload.accountId)
+    }
 }

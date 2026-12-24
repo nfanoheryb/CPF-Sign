@@ -3,6 +3,7 @@ package com.example.ui
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.crypto.AppLockManager
 import com.example.crypto.ByteCodecs
 import com.example.crypto.ByteEncoding
 import com.example.crypto.CryptoAlgorithm
@@ -10,6 +11,7 @@ import com.example.crypto.CryptoEngine
 import com.example.crypto.LicenseHelper
 import com.example.crypto.LicensePayload
 import com.example.crypto.LicenseVerifyOutcome
+import com.example.crypto.SecureKeyVault
 import com.example.data.AuditRecord
 import com.example.data.AuditType
 import com.example.data.CashPointFCloudClient
@@ -18,6 +20,7 @@ import com.example.data.CloudConfig
 import com.example.data.CpfRepository
 import com.example.data.IssuedLicense
 import com.example.data.SavedKey
+import com.example.ui.screens.PinScreenMode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -68,10 +71,26 @@ data class CloudUiState(
     val lastResult: CloudCallResult? = null,
 )
 
+data class AppLockUiState(
+    val hasPinSet: Boolean = false,
+    val isEnabled: Boolean = false,
+    val autoLockOnBackground: Boolean = true,
+    /** Non-null whenever the full-screen PIN gate must be displayed. */
+    val activePinMode: PinScreenMode? = null,
+    /** True when the modal PIN flow was launched from Vault settings to change/disable/setup. */
+    val isSettingsFlow: Boolean = false,
+    /** Pending action after verifying the old PIN. */
+    val pendingAfterOldPin: PendingPinAction = PendingPinAction.NONE,
+)
+
+enum class PendingPinAction { NONE, CHANGE_PIN, DISABLE_PIN, REMOVE_PIN }
+
 class CpfViewModel(application: Application) : AndroidViewModel(application) {
 
     private val repository = CpfRepository(application)
+    private val lockManager = AppLockManager(SecureKeyVault(application))
     private val cloudClient = CashPointFCloudClient()
+    private var lastBackgroundedAtMillis: Long = 0L
 
     val keys: StateFlow<List<SavedKey>> = repository.keys
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -97,12 +116,220 @@ class CpfViewModel(application: Application) : AndroidViewModel(application) {
     private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val messages: SharedFlow<String> = _messages.asSharedFlow()
 
+    private val _lockState = MutableStateFlow(buildInitialLockState())
+    val lockState: StateFlow<AppLockUiState> = _lockState.asStateFlow()
+
+    private fun buildInitialLockState(): AppLockUiState {
+        val hasPin = lockManager.hasPinSet()
+        val enabled = lockManager.isLockEnabled()
+        val autoBg = lockManager.isAutoLockOnBackground()
+        val startMode = when {
+            enabled -> PinScreenMode.UNLOCK
+            lockManager.shouldPromptSetupOnLaunch() -> PinScreenMode.SETUP
+            else -> null
+        }
+        return AppLockUiState(
+            hasPinSet = hasPin,
+            isEnabled = enabled,
+            autoLockOnBackground = autoBg,
+            activePinMode = startMode,
+            isSettingsFlow = false,
+        )
+    }
+
     fun selectTab(tab: AppTab) {
         _currentTab.value = tab
     }
 
     fun emitMessage(msg: String) {
         _messages.tryEmit(msg)
+    }
+
+    // --- APP LOCK (PIN) ACTIONS ---
+    fun verifyPin(pin: String): Boolean = lockManager.verifyPin(pin)
+
+    fun onUnlocked() {
+        lastBackgroundedAtMillis = 0L
+        _lockState.update {
+            it.copy(
+                activePinMode = null,
+                isSettingsFlow = false,
+                pendingAfterOldPin = PendingPinAction.NONE,
+            )
+        }
+    }
+
+    fun onPinCreated(pin: String) {
+        val wasSettingsFlow = _lockState.value.isSettingsFlow
+        lockManager.setPin(pin)
+        _lockState.update {
+            it.copy(
+                hasPinSet = true,
+                isEnabled = true,
+                activePinMode = null,
+                isSettingsFlow = false,
+                pendingAfterOldPin = PendingPinAction.NONE,
+            )
+        }
+        emitMessage(
+            if (wasSettingsFlow) "Voatahiry ny kaody PIN vaovao!"
+            else "Voahidy amin'ny kaody PIN ny CPF Sign!"
+        )
+    }
+
+    fun skipInitialPinSetup() {
+        lockManager.markInitialSetupSkipped()
+        _lockState.update {
+            it.copy(activePinMode = null, isSettingsFlow = false, pendingAfterOldPin = PendingPinAction.NONE)
+        }
+    }
+
+    fun startPinSetupFromSettings() {
+        _lockState.update {
+            it.copy(
+                activePinMode = PinScreenMode.CHANGE_NEW,
+                isSettingsFlow = true,
+                pendingAfterOldPin = PendingPinAction.NONE,
+            )
+        }
+    }
+
+    fun startPinChangeFromSettings() {
+        if (!lockManager.hasPinSet()) {
+            startPinSetupFromSettings()
+            return
+        }
+        _lockState.update {
+            it.copy(
+                activePinMode = PinScreenMode.CHANGE_VERIFY_OLD,
+                isSettingsFlow = true,
+                pendingAfterOldPin = PendingPinAction.CHANGE_PIN,
+            )
+        }
+    }
+
+    fun requestTogglePinLock(enable: Boolean) {
+        if (enable) {
+            if (!lockManager.hasPinSet()) {
+                startPinSetupFromSettings()
+            } else {
+                lockManager.setLockEnabled(true)
+                _lockState.update { it.copy(isEnabled = true) }
+                emitMessage("Naverina nalefa ny kaody PIN.")
+            }
+        } else {
+            // Require verifying current PIN before disabling lock
+            _lockState.update {
+                it.copy(
+                    activePinMode = PinScreenMode.CHANGE_VERIFY_OLD,
+                    isSettingsFlow = true,
+                    pendingAfterOldPin = PendingPinAction.DISABLE_PIN,
+                )
+            }
+        }
+    }
+
+    fun requestRemovePin() {
+        if (!lockManager.hasPinSet()) return
+        _lockState.update {
+            it.copy(
+                activePinMode = PinScreenMode.CHANGE_VERIFY_OLD,
+                isSettingsFlow = true,
+                pendingAfterOldPin = PendingPinAction.REMOVE_PIN,
+            )
+        }
+    }
+
+    fun onOldPinVerified() {
+        when (_lockState.value.pendingAfterOldPin) {
+            PendingPinAction.CHANGE_PIN -> {
+                _lockState.update {
+                    it.copy(
+                        activePinMode = PinScreenMode.CHANGE_NEW,
+                        pendingAfterOldPin = PendingPinAction.NONE,
+                    )
+                }
+            }
+            PendingPinAction.DISABLE_PIN -> {
+                lockManager.setLockEnabled(false)
+                _lockState.update {
+                    it.copy(
+                        isEnabled = false,
+                        activePinMode = null,
+                        isSettingsFlow = false,
+                        pendingAfterOldPin = PendingPinAction.NONE,
+                    )
+                }
+                emitMessage("Voaato ny kaody PIN.")
+            }
+            PendingPinAction.REMOVE_PIN -> {
+                lockManager.clearPin()
+                _lockState.update {
+                    it.copy(
+                        hasPinSet = false,
+                        isEnabled = false,
+                        activePinMode = null,
+                        isSettingsFlow = false,
+                        pendingAfterOldPin = PendingPinAction.NONE,
+                    )
+                }
+                emitMessage("Voafafa ny kaody PIN.")
+            }
+            PendingPinAction.NONE -> onUnlocked()
+        }
+    }
+
+    fun cancelPinSettingsFlow() {
+        if (_lockState.value.isSettingsFlow) {
+            _lockState.update {
+                it.copy(
+                    activePinMode = null,
+                    isSettingsFlow = false,
+                    pendingAfterOldPin = PendingPinAction.NONE,
+                )
+            }
+        } else if (_lockState.value.activePinMode == PinScreenMode.SETUP) {
+            skipInitialPinSetup()
+        }
+    }
+
+    fun setAutoLockOnBackground(enabled: Boolean) {
+        lockManager.setAutoLockOnBackground(enabled)
+        _lockState.update { it.copy(autoLockOnBackground = enabled) }
+    }
+
+    fun lockNow() {
+        if (!lockManager.hasPinSet()) {
+            startPinSetupFromSettings()
+            return
+        }
+        lockManager.setLockEnabled(true)
+        _lockState.update {
+            it.copy(
+                isEnabled = true,
+                activePinMode = PinScreenMode.UNLOCK,
+                isSettingsFlow = false,
+                pendingAfterOldPin = PendingPinAction.NONE,
+            )
+        }
+    }
+
+    fun onAppBackgrounded() {
+        lastBackgroundedAtMillis = System.currentTimeMillis()
+    }
+
+    fun onAppForegrounded() {
+        val bgAt = lastBackgroundedAtMillis
+        lastBackgroundedAtMillis = 0L
+        if (bgAt == 0L) return
+        val elapsed = System.currentTimeMillis() - bgAt
+        // 30s grace period lets the user hop to WhatsApp to paste requests/send replies smoothly
+        if (elapsed >= 30_000L && lockManager.isLockEnabled() && lockManager.isAutoLockOnBackground()) {
+            _lockState.update {
+                if (it.activePinMode == null) it.copy(activePinMode = PinScreenMode.UNLOCK, isSettingsFlow = false)
+                else it
+            }
+        }
     }
 
     // --- LICENSE (SIGN) ACTIONS ---
